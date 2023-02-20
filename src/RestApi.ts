@@ -5,6 +5,7 @@ import * as ssh2 from 'ssh2';
 import * as fs from 'fs';
 import { WebSocketServer, WebSocket } from 'ws';
 import * as BSON from 'bson';
+import * as crypto from 'crypto';
 
 // Interfaccia per l'intellisense di this.shared nei controller
 interface SharedType {
@@ -482,6 +483,33 @@ export class RestApi {
      */
     protected async handleHTTP(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
         try {
+            // Controllo se è una richiesta di upgrade
+            if(request.headers.upgrade != undefined) {
+                // Se si tratta di upgrade websocket, so come comportarmi
+                if(request.headers.upgrade == 'websocket' && this.options.websocket.enabled) {
+                    // Controllo ci sia la chiave generata casualmente
+                    if(request.headers['sec-websocket-key'] == undefined) {
+                        // Se non c'è, rispondo 400 Bad Request
+                        response.writeHead(400);
+                        return;
+                    }
+
+                    // Rispondo secondo il protocollo
+                    response.setHeader('Upgrade', 'websocket');
+                    response.setHeader('Connection', 'Upgrade');
+                    response.setHeader('Sec-Websocket-Accept', crypto.createHash('sha1').update(request.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11', 'binary').digest('base64'));
+                    response.writeHead(101); // 101 Switching Protocols
+                    response.end();
+                    return;
+                }
+
+                // Se non è un upgrade a websocket, rispondo 400 Bad Request
+                response.writeHead(400); // TODO: Nel client da errore, da capire quale codice restituire
+                response.end();
+                return;
+            }
+            
+
             // Ottengo il testo del body della richiesta
             const rawBody = await this.getBodyRequest(request);
 
