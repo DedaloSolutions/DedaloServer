@@ -1,5 +1,7 @@
 import * as http from 'http'
 import * as https from 'https';
+import * as mysql from 'mysql2/promise';
+import * as ssh2 from 'ssh2';
 import * as fs from 'fs';
 import { WebSocketServer, WebSocket } from 'ws';
 import * as BSON from 'bson';
@@ -58,7 +60,21 @@ interface RestOptions {
     websocket: { enabled: true, onHttp?: boolean, onHttps?: boolean } |
                { enabled: false },
     cors: { enabled: true, domains?: Array<string>, headers?: Array<string> } |
-          { enabled: false }
+          { enabled: false },
+    database?: {
+        host: string,
+        user: string,
+        password: string,
+        database?: string,
+        connectionLimit: number,
+        ssh?: {
+            host: string,
+            port?: number,
+            username: string,
+            password?: string,
+            privateKeyPath?: string
+        }
+    }
           
 }
 
@@ -77,7 +93,21 @@ interface ConstructorRestOptions {
     websocket?: ({ enabled: true, onHttp?: boolean, onHttps?: boolean } |
                { enabled: false }) | boolean,
     cors?: ({ enabled: true, domains?: Array<string>, headers?: Array<string> } |
-          { enabled: false }) | boolean
+          { enabled: false }) | boolean,
+    database?: {
+        host: string,
+        user: string,
+        password: string,
+        database?: string,
+        connectionLimit?: number,
+        ssh?: {
+            host: string,
+            port?: number,
+            username: string,
+            password?: string,
+            privateKeyPath?: string
+        }
+    }
 }
 
 
@@ -189,6 +219,7 @@ export class Controller {
     static getCookie?: () => { [key: string]: string };
     static setCookie?: (name: string, value: string, httpOnly?: boolean, secure?: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => void
     static body: { [key: string]: string };
+    static connection?: mysql.PoolConnection;
     static shared: SharedType;
 }
 
@@ -197,6 +228,8 @@ export class Controller {
 export class RestApi {
     protected options: RestOptions;
 
+    protected sshClient?: ssh2.Client;
+    
     protected arrayWs: Array<WebsocketData> = [];   
     protected authFns: { [key: string]: FunctionData } = {};
     protected urlMap: {
@@ -241,7 +274,26 @@ export class RestApi {
             http: (typeof options.http === 'boolean' || typeof options.http === 'undefined') ? { enabled: (options.http == undefined) ? false : options.http } : options.http,
             https: (options.https === false || options.https == undefined) ? { enabled: false } : options.https,
             websocket: (typeof options.websocket === 'boolean' || typeof options.websocket === 'undefined') ? { enabled: (options.websocket == undefined) ? false : options.websocket } : options.websocket,
-            cors: (typeof options.cors === 'boolean' || typeof options.cors === 'undefined') ? { enabled: (options.cors == undefined) ? false : options.cors } : options.cors,
+            cors: (typeof options.cors === 'boolean' || typeof options.cors === 'undefined') ? { enabled: (options.cors == undefined) ? false : options.cors } : options.cors
+        }
+
+        // Se le opzioni per il database sono state definite
+        if(options.database != undefined) {
+            // Normalizzo le opzioni per il database
+            this.options.database = {
+                host: options.database.host,
+                user: options.database.user,
+                password: options.database.password,
+                database: options.database.database,
+                connectionLimit: (options.database.connectionLimit == undefined) ? 20 : options.database.connectionLimit,
+                ssh: (options.database.ssh == undefined) ? undefined : {
+                    host: options.database.ssh.host,
+                    port: (options.database.ssh.port == undefined) ? 22 : options.database.ssh.port,
+                    username: options.database.ssh.username,
+                    password: options.database.ssh.password,
+                    privateKeyPath: options.database.ssh.privateKeyPath
+                }
+            }
         }
 
         
@@ -414,10 +466,17 @@ export class RestApi {
         }
     }
 
+    /**
+     * Decostruttore della classe RestApi
+     */
+    decostructor(): void {
+        if(this.sshClient != undefined)
+            this.sshClient.end();
+    }
 
 
     /**
-     * 
+     * Gestisce una richiesta HTTP
      * @param request La richiesta HTTP da gestire
      * @param response La risposta HTTP da restituire
      */
@@ -579,11 +638,11 @@ export class RestApi {
     }
 
     /**
-     * 
-     * @param wsData 
-     * @param data 
+     * Gestire una richiesta websocket
+     * @param wsData I dati correlati al websocket che esegue la richiesta
+     * @param data I dati della richiesta
      */
-    protected async handleWS(wsData: WebsocketData, data: Buffer | ArrayBuffer | Buffer[]) {
+    protected async handleWS(wsData: WebsocketData, data: Buffer | ArrayBuffer | Buffer[]): Promise<void> {
         let message = <WebsocketMessage> this.deserialize(data, this.contentType[this.options.response]);
 
         // Normalizzo l'url
@@ -616,6 +675,9 @@ export class RestApi {
      * @returns Un oggetto formattato con le funzioni formatResult e formatError
      */
     protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: { [key: string]: any } = {}, shared: { [key: string]: any } = {}, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean) {
+        // Dichiaro la connessione all'esterno del try-catch per la chiusura
+        let connection: undefined | mysql.Connection = undefined;
+
         try {
             // Controllo se l'endpoint esiste
             if(this.urlMap[method] == undefined || this.urlMap[method][url] == undefined)
@@ -625,10 +687,13 @@ export class RestApi {
             let fnData: EndpointData = this.urlMap[method][url];
  
             // Inizializzo i valori nel Controller
-            let tmpThis = {
+            connection = await this.getConnection();
+
+            const tmpThis = {
                 body: Object.freeze(body),
                 getCookie: getCookie,
                 setCookie: setCookie,
+                connection: connection,
                 shared: shared
             }
 
@@ -685,6 +750,8 @@ export class RestApi {
                 exception = new RestError('500 Internal Server Error', 500);
 
             return this.formatError(exception);
+        } finally {
+            connection?.end();
         }
     }
 
@@ -989,5 +1056,66 @@ export class RestApi {
             }
 
         return args;
+    }
+
+
+    /**
+     * Crea una connessione al database, se i parametri sono stati specificati
+     * @returns La connessione al database o undefined
+     */
+    protected async getConnection(): Promise<mysql.Connection | undefined> {
+        if(this.options.database == undefined)
+            return undefined;
+
+        let stream: ssh2.ClientChannel | undefined = undefined;
+
+        // Se sono presenti opzioni per il tunnel ssh
+        if(this.options.database.ssh != undefined) {
+            // Se il client ssh non è ancora stato inizializzato, lo inizializzo
+            if(this.sshClient == undefined) {
+                this.sshClient = new ssh2.Client();
+        
+                // Mi connetto al'ssh
+                await new Promise<void>(
+                    (resolve, reject) => {
+                        this.sshClient!.on('ready', resolve);
+                        this.sshClient!.on('error', reject);
+
+                        this.sshClient!.connect({
+                            host: this.options.database!.ssh!.host,
+                            port: this.options.database!.ssh!.port,
+                            username: this.options.database!.ssh!.username,
+                            password: this.options.database!.ssh!.password,
+                            privateKey: (this.options.database!.ssh!.privateKeyPath != undefined && fs.existsSync(this.options.database!.ssh!.privateKeyPath)) ? fs.readFileSync(this.options.database!.ssh!.privateKeyPath!) : undefined
+                        });
+                    }
+                );
+            }
+
+            // Forward traffic to the database server
+			stream = await new Promise(
+				(resolve, reject) => {
+					this.sshClient!.forwardOut(this.options.database!.ssh!.host, 3306, '127.0.0.1', 3306, // your-database-host
+						(err, channel) => {
+							if (err) {
+								reject(err);
+							} else {
+								resolve(channel);
+							}
+						},
+					);
+				}
+			);
+        }
+
+        // Creo una connessione al database, utilizzando lo stream ssh se presente
+        return await mysql.createConnection({
+            connectionLimit: this.options.database.connectionLimit,
+            host: this.options.database.host,
+            user: this.options.database.user,
+            password: this.options.database.password,
+            database: this.options.database.database,
+            stream: stream
+        });
     }
 }
