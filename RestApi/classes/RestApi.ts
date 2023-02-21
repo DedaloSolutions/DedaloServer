@@ -3,226 +3,27 @@ import * as https from 'https';
 import * as mysql from 'mysql2/promise';
 import * as ssh2 from 'ssh2';
 import * as fs from 'fs';
-import { WebSocketServer, WebSocket } from 'ws';
 import * as BSON from 'bson';
 import * as crypto from 'crypto';
+import { WebSocketServer, WebSocket } from 'ws';
 
-// Interfaccia per l'intellisense di this.shared nei controller
-interface SharedType {
-    
-}
+import Controller from './Controller';
+import RestException from './RestException';
 
+import Argument from '../interfaces/Argument';
+import ConstructorRestOptions from '../interfaces/ConstructorRestOptions';
+import EndpointData from '../interfaces/EndpointData';
+import FunctionData from '../interfaces/FunctionData';
+import RestOptions from '../interfaces/RestOptions';
+import WebsocketData from '../interfaces/WebsocketData';
+import WebsocketMessage from '../interfaces/WebsocketMessage';
 
-
-// Interfaccia per rappresentare un parametro estrapolato da una funzione
-interface Argument {
-    name: string,
-    defaultValue?: string,
-    hasDefaultValue: boolean,
-    type: 'string' | 'number' | 'boolean' | 'null' | 'array' | string
-}
-
-// Interfaccia per rappresentare le informazioni riguardanti una funzione
-interface FunctionData {
-    function: Function,
-    arguments: Array<Argument>,
-    needAtLeastOneArgument: boolean
-}
-
-// Interfaccia per rappresentare una funzione che è anche un endpoint
-interface EndpointData extends FunctionData {
-    metadata: {
-        endpoint?: {
-            method: 'GET' | 'POST' | 'PUT' | 'DELETE',
-            url: string
-        },
-        check?: {
-            functions: Array<string>,
-            mustHaveConfirmFromAll: boolean
-        }
-    }
-}
+import endpointSymbol from '../decorators/Endpoint/Symbol'
+import checkSymbol from '../decorators/Auth/Symbol';
 
 
 
-// Interfaccia per le opzioni da inserire nel costruttore
-interface RestOptions {
-    url: string,
-    controllers: Array<{ controller: typeof Controller, url: string }>
-    response: 'json' | 'bson' | 'raw',
-    auth?: {
-        authController: typeof Controller,
-        defaultFnNames?: string[],
-        mustHaveConfirmFromAll?: boolean
-    },
-    http: { enabled: false } | { enabled: true, port?: number },
-    https: { enabled: true, port?: number, keyPath: string, certPath: string } |
-           { enabled: false },
-    websocket: { enabled: true, onHttp?: boolean, onHttps?: boolean } |
-               { enabled: false },
-    cors: { enabled: true, domains?: Array<string>, headers?: Array<string> } |
-          { enabled: false },
-    database?: {
-        host: string,
-        user: string,
-        password: string,
-        database?: string,
-        connectionLimit: number,
-        ssh?: {
-            host: string,
-            port?: number,
-            username: string,
-            password?: string,
-            privateKeyPath?: string
-        }
-    }
-          
-}
-
-interface ConstructorRestOptions {
-    url: string,
-    controllers: Array<{ controller: typeof Controller, url: string }>
-    response?: 'json' | 'bson' | 'raw',
-    auth?: {
-        authController: typeof Controller,
-        defaultFnNames?: string[],
-        mustHaveConfirmFromAll?: boolean
-    },
-    http?: ({ enabled: false } | { enabled: true, port?: number }) | boolean,
-    https?: ({ enabled: true, port?: number, keyPath: string, certPath: string } |
-           { enabled: false }) | false,
-    websocket?: ({ enabled: true, onHttp?: boolean, onHttps?: boolean } |
-               { enabled: false }) | boolean,
-    cors?: ({ enabled: true, domains?: Array<string>, headers?: Array<string> } |
-          { enabled: false }) | boolean,
-    database?: {
-        host: string,
-        user: string,
-        password: string,
-        database?: string,
-        connectionLimit?: number,
-        ssh?: {
-            host: string,
-            port?: number,
-            username: string,
-            password?: string,
-            privateKeyPath?: string
-        }
-    }
-}
-
-
-
-// Interfaccia per i dati da tenere in memoria per ogni websocket
-interface WebsocketData {
-    id: string,
-    ws: WebSocket,
-    shared: { [key: string]: any }
-}
-
-// Interfaccia per i messaggi provenienti da websocket
-interface WebsocketMessage {
-    id: string, // L'id del messaggio
-    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
-    url: string,
-    body?: { [key: string]: any }
-}
-
-
-
-// Esporto i decorators da utilizzare
-const endpointSymbol = Symbol("endpoint");
-
-export const Get = (url: string = '/') => {
-    return Reflect.metadata(endpointSymbol, {
-      method: 'GET',
-      url: url
-    });
-}
-
-export const Post = (url: string = '/') => {
-    return Reflect.metadata(endpointSymbol, {
-      method: 'POST',
-      url: url
-    });
-}
-
-export const Put = (url: string = '/') => {
-    return Reflect.metadata(endpointSymbol, {
-      method: 'PUT',
-      url: url
-    });
-}
-
-export const Delete = (url: string = '/') => {
-    return Reflect.metadata(endpointSymbol, {
-      method: 'DELETE',
-      url: url
-    });
-}
-
-
-
-export { checkSymbol, authCheck };
-const checkSymbol = Symbol("check");
-const authCheck = (fns: Array<string>, mustHaveConfirmFromAll: boolean = true) => {
-    return Reflect.metadata(checkSymbol, {
-        functions: fns,
-        mustHaveConfirmFromAll: mustHaveConfirmFromAll
-    });
-}
-
-export const noAuthCheck = () => {
-    return Reflect.metadata(checkSymbol, { functions: [] });
-}
-
-
-
-// Classe per rappresentare gli errori durante una richiesta
-export class RestError {
-    protected message: string;
-    protected field?: string;
-    protected responseCode: number;
-
-    constructor(message: string | { message: string, field: string }, responseCode: number = 500) {
-        if(typeof message === 'string')
-            this.message = message;
-        else {
-            this.message = message.message;
-            this.field = message.field;
-        }
-
-        this.responseCode = responseCode;
-    }
-
-
-    getResponseCode(): number {
-        return this.responseCode;
-    }
-
-    getMessage(): string {
-        return this.message;
-    }
-
-    getField(): string | undefined {
-        return this.field;
-    }
-}
-
-// Classe per distinguere i Controller
-export class Controller {
-    // Qui ci vanno tutti i dati in commonData, per indicare a typescript cosa contiene this
-
-    static getCookie?: () => { [key: string]: string };
-    static setCookie?: (name: string, value: string, httpOnly?: boolean, secure?: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => void
-    static body: { [key: string]: string };
-    static connection?: mysql.PoolConnection;
-    static shared: SharedType;
-}
-
-
-
-export class RestApi {
+export default class {
     protected options: RestOptions;
 
     protected sshClient?: ssh2.Client;
@@ -420,7 +221,7 @@ export class RestApi {
                 const wsData: WebsocketData = {
                     id: '',
                     ws: ws,
-                    shared: {}
+                    shared: undefined
                 }
     
                 // Genero un ID univoco per il websocket
@@ -500,7 +301,7 @@ export class RestApi {
                 }
 
                 // Se non è un upgrade a websocket, rispondo 400 Bad Request
-                response.writeHead(400); // TODO: Nel client da errore, da capire quale codice restituire
+                response.writeHead(400);
                 response.end();
                 return;
             }
@@ -519,7 +320,7 @@ export class RestApi {
             url = (url === '/') ? '' : url;
             
             if(request.method == undefined || url == undefined)
-                throw new RestError('Method or url not defined', 500);
+                throw new RestException('Method or url not defined', 500);
             
             // Se il CORS è abilitato
             if(this.options.cors.enabled) {
@@ -644,16 +445,16 @@ export class RestApi {
             }
 
             // Il server non è in grado di rispondere alla richiesta, lancio un'eccezione
-            throw new RestError('The server could\'t understand the request', 400);
+            throw new RestException('The server could\'t understand the request', 400);
         } catch (exception: any) {
             if(exception instanceof Error) 
-                exception = new RestError(exception.message, 500);
+                exception = new RestException(exception.message, 500);
             else if(typeof exception === 'string')
-                exception = new RestError(exception, 500);
-            else if(!(exception instanceof RestError))
-                exception = new RestError('500 Internal Server Error', 500);
+                exception = new RestException(exception, 500);
+            else if(!(exception instanceof RestException))
+                exception = new RestException('500 Internal Server Error', 500);
 
-            if(exception instanceof RestError) {
+            if(exception instanceof RestException) {
                 // Stampo l'errore nella richiesta HTTP
                 let formattedResponse = await this.serialize(this.formatError(exception));
 
@@ -683,7 +484,7 @@ export class RestApi {
             ...(
                 await new Promise<any>(
                     (resolve) => {
-                        this.call(message.method, message.url, message.body, wsData.shared).then(
+                        this.call(message.method, message.url, message.body, ((wsData.shared == undefined) ? {} : wsData.shared)).then(
                             (response) => {
                                 resolve(this.formatResult(response));
                             }
@@ -722,7 +523,7 @@ export class RestApi {
         try {
             // Controllo se l'endpoint esiste
             if(this.urlMap[method] == undefined || this.urlMap[method][url] == undefined)
-                throw new RestError('404 Not Found', 404);
+                throw new RestException('404 Not Found', 404);
 
             // Trovo la funzione corrispondente al metodo e all'url
             let fnData: EndpointData = this.urlMap[method][url];
@@ -774,7 +575,7 @@ export class RestApi {
                 
                 // Controllo se l'autenticazione è fallita
                 if(!authenticated)
-                    throw new RestError('Authentication not valid', 401);
+                    throw new RestException('Authentication not valid', 401);
             }
             
             // Estrapolo gli argomenti e richiamo la funzione
@@ -784,11 +585,11 @@ export class RestApi {
             return result;
         } catch (exception: any) {
             if(exception instanceof Error) 
-                exception = new RestError(exception.message, 500);
+                exception = new RestException(exception.message, 500);
             else if(typeof exception === 'string')
-                exception = new RestError(exception, 500);
-            else if(!(exception instanceof RestError))
-                exception = new RestError('500 Internal Server Error', 500);
+                exception = new RestException(exception, 500);
+            else if(!(exception instanceof RestException))
+                exception = new RestException('500 Internal Server Error', 500);
 
             // Sollevo l'eccezione, ora castata a RestError
             throw exception;
@@ -814,7 +615,7 @@ export class RestApi {
      * @param err L'errore nella chiamata API
      * @returns Un oggetto da restituire come risposta alla chiamata API
      */
-    protected formatError(err: RestError): any {
+    protected formatError(err: RestException): any {
         return {
             error: {
                 message: err.getMessage(),
@@ -1068,7 +869,7 @@ export class RestApi {
                         let typeOfVar: 'string' | 'number' | 'bigint' | 'boolean' | 'symbol' | 'undefined' | 'object' | 'function' = typeof varInBody;
 
                         if(arg.type != undefined && ((['string', 'boolean', 'number'].includes(typeOfVar) && arg.type != typeOfVar) || (arg.type == 'array' && !Array.isArray(varInBody))))
-                            throw new RestError('Parameter ' + arg.name + ' don\'t match type');
+                            throw new RestException('Parameter ' + arg.name + ' don\'t match type');
                         
                         /*
                         try {
@@ -1085,7 +886,7 @@ export class RestApi {
                             args.push(arg.defaultValue);
                         else {
                             // Non c'è un parametro richiesto, lancio un'eccezione
-                            throw new RestError('Parameter ' + arg.name + ' missing', 400);
+                            throw new RestException('Parameter ' + arg.name + ' missing', 400);
                         }
                     }
                 }
@@ -1094,7 +895,7 @@ export class RestApi {
             // Se non ci sono parametri, controllo se c'è almeno un'argomento obbligatorio
             if(fnData.needAtLeastOneArgument) {
                 // Mancano degli argomenti, lancio un'eccezione
-                throw new RestError('Missing parameters', 400);
+                throw new RestException('Missing parameters', 400);
             }
 
         return args;
@@ -1159,5 +960,17 @@ export class RestApi {
             database: this.options.database.database,
             stream: stream
         });
+    }
+
+
+    protected getWebsocket(): Array<any> {
+        return this.arrayWs.map(
+            (wsData) => {
+                return {
+                    id: wsData.id,
+                    shared: wsData.shared
+                }
+            }
+        );
     }
 }
