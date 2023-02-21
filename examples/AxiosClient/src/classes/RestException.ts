@@ -1,24 +1,25 @@
+import { WebsocketError } from "../interfaces/WebsocketError";
 
-export class RestException extends Error {
-    responseCode: number;
-    field?: string;
+export class RestException {
+    protected message: string;
+    protected responseCode: number;
+    protected field?: string;
   
-    constructor(error: { responseCode: number, message: string, field?: string }) {
-      super(error.message);
-  
+    constructor(error: WebsocketError) {
+      this.message = error.message;      
       this.responseCode = error.responseCode;
       this.field = error.field;
     }
   
-    getResponseCode(): number {
+    public getResponseCode(): number {
       return this.responseCode;
     }
   
-    getMessage(): string {
+    public getMessage(): string {
       return this.message;
     }
   
-    getField(): string | undefined {
+    public getField(): string | undefined {
       return this.field;
     }
   }

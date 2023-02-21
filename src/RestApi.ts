@@ -128,13 +128,6 @@ interface WebsocketMessage {
     body?: { [key: string]: any }
 }
 
-// Interfaccia per la risposta ai suddetti messaggi da websocket
-interface WebsocketResponse {
-    id: string,
-    result?: any,
-    error?: any
-}
-
 
 
 // Esporto i decorators da utilizzare
@@ -146,18 +139,21 @@ export const Get = (url: string = '/') => {
       url: url
     });
 }
+
 export const Post = (url: string = '/') => {
     return Reflect.metadata(endpointSymbol, {
       method: 'POST',
       url: url
     });
 }
+
 export const Put = (url: string = '/') => {
     return Reflect.metadata(endpointSymbol, {
       method: 'PUT',
       url: url
     });
 }
+
 export const Delete = (url: string = '/') => {
     return Reflect.metadata(endpointSymbol, {
       method: 'DELETE',
@@ -635,11 +631,13 @@ export class RestApi {
 
                 // Richiamo l'endpoint
                 let requestResult = await this.call(request.method, url, body, {}, getCookie, setCookie);
-
+                
                 // Stampo la risposta nella richiesta HTTP
-                let formattedResponse = this.serialize(requestResult);
-                response.writeHead(200, undefined, {'content-type': formattedResponse.type});
-                response.end(formattedResponse.content);
+                let formattedResponse = this.formatResult(requestResult);
+                let serializedResponse = this.serialize(formattedResponse);
+                
+                response.writeHead(200, undefined, {'content-type': serializedResponse.type});
+                response.end(serializedResponse.content);
 
                 // Esco dalla funzione in quanto la richiesta è stata completata
                 return;
@@ -679,9 +677,24 @@ export class RestApi {
         message.url = message.url.endsWith('/') ? message.url : message.url + '/'; // Inserisco lo slash alla fine
         message.url = (message.url === '/') ? '' : message.url;
         
-        let response: WebsocketResponse = {
+
+        let response = {
             id: message.id, 
-            ...(await this.call(message.method, message.url, message.body, wsData.shared))
+            ...(
+                await new Promise<any>(
+                    (resolve) => {
+                        this.call(message.method, message.url, message.body, wsData.shared).then(
+                            (response) => {
+                                resolve(this.formatResult(response));
+                            }
+                        ).catch(
+                            (error) => {
+                                resolve(this.formatError(error));
+                            }
+                        )
+                    }
+                )
+            )
         }
 
         let formattedResponse = this.serialize(response);
@@ -702,7 +715,7 @@ export class RestApi {
      * @param setCookie La funzione da utilizzare per impostare un cookie. Disponibile solo per le richieste HTTP.
      * @returns Un oggetto formattato con le funzioni formatResult e formatError
      */
-    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: { [key: string]: any } = {}, shared: { [key: string]: any } = {}, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean) {
+    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: { [key: string]: any } = {}, shared: { [key: string]: any } = {}, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
         // Dichiaro la connessione all'esterno del try-catch per la chiusura
         let connection: undefined | mysql.Connection = undefined;
 
@@ -768,7 +781,7 @@ export class RestApi {
             let args = this.getArgsFromRequestBody(fnData, body);
             let result = await fnData.function.apply(tmpThis, args);
 
-            return this.formatResult(result);
+            return result;
         } catch (exception: any) {
             if(exception instanceof Error) 
                 exception = new RestError(exception.message, 500);
@@ -777,7 +790,8 @@ export class RestApi {
             else if(!(exception instanceof RestError))
                 exception = new RestError('500 Internal Server Error', 500);
 
-            return this.formatError(exception);
+            // Sollevo l'eccezione, ora castata a RestError
+            throw exception;
         } finally {
             connection?.end();
         }

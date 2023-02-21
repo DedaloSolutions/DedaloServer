@@ -1,8 +1,9 @@
+import { RestException } from "../classes/RestException";
 import { WebsocketMessage } from "./WebsocketMessage";
+import { WebsocketResponse } from "./WebsocketResponse";
 
 export interface WebsocketData {
     message: WebsocketMessage,
-    timestamp: Date,
-    resolve: (obj: any) => void,
-    reject: (err: any) => void
+    resolve: (obj: WebsocketResponse) => void,
+    reject: (err: RestException) => void
 }

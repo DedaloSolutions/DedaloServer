@@ -3,23 +3,25 @@ import { RestException } from './RestException';
 import { WebsocketData } from '../interfaces/WebsocketData';
 import { WebsocketResponse } from '../interfaces/WebsocketResponse';
 import { WebSocket } from 'ws';
+import { WebsocketError } from '../interfaces/WebsocketError';
+
 
 export abstract class ApiClient {
-  protected readonly useSecureConnection: boolean;                          // Indica se usare una connessione sicura (https, wss) o meno (http, ws)
+  protected readonly useSecureConnection: boolean;                 // Indica se usare una connessione sicura (https, wss) o meno (http, ws)
   protected readonly domain: string;                               // Indica il dominio da utilizzare per la connessione
   protected readonly prefixApi: string;                            // Indica il prefisso da aggiungere alle richieste API
-
   private readonly contentType: 'json' | 'bson';                   // Indica che tipo di protocollo seguire; dev'essere coerente con le API
-
+  
   private readonly log: boolean = true;                            // Indica se stampare dei messaggi informativi a console
+  private readonly reconnectTimeout: number = 5;                   // Indica il numero di secondi da attendere prima di tentare una nuova connessione,
+  private readonly trashMessageTimeout: number = 10000;             // Indica il numero di ms da attendere prima di sollevare un'eccezione timeout
 
   private websocket?: WebSocket;
   private wsConnected: boolean = false;                            // Indica se il websocket è connesso o meno
+  private wsClosed: boolean = false;                               // Indica se il websocket è chiuso definitivamente, ovvero se la classe è stata decostruita
   private wsFirstAttempt: boolean;                                 // Indica se il primo tentativo di connessione al websocket è stato fatto
   private wsMessages: Array<WebsocketData> = [];                   // Contiene tutti i messaggi inviati dal websocket in attesa di una risposta
-  private timeout: number = 5;                                     // Indica il numero di secondi da attendere prima di tentare una nuova connessione,
                                                                    //   in caso la precedente non sia stata conclusa con successo
-
 
   /**
    * Costruttore della classe ApiClient
@@ -37,6 +39,15 @@ export abstract class ApiClient {
   }
 
 
+  /**
+   * Decostruttore della classe ApiClient
+   * Termina la connessione websocket, se disponibile
+   */
+  deconstructor() {
+    this.websocket?.close();
+    this.wsClosed = true;
+  }
+
 
   /**
    * Effettua una richiesta HTTP alle API; solleva una RestException in caso di errore delle API
@@ -53,59 +64,105 @@ export abstract class ApiClient {
     }
 
     // Eseguo la richiesta alle API
-    let response: any = await
-      new Promise(
-        async (resolve, reject) => {
-          // Se il body non è definito, lo inizializzo
-          if(body == undefined)
-            body = {};
+    let response: any = await new Promise(
+      async (resolve, reject) => {
+        // Se il body non è definito, lo inizializzo
+        if(body == undefined)
+          body = {};
 
-          if(!this.wsConnected) {
-            // Calcolo l'url al quale fare la richiesta
-            url = (this.useSecureConnection ? 'https' : 'http') + '://' + this.domain + this.prefixApi + url;
+        if(!this.wsConnected) {
+          // Calcolo l'url al quale fare la richiesta
+          url = (this.useSecureConnection ? 'https' : 'http') + '://' + this.domain + this.prefixApi + url;
 
-            // Richiamo la funzione per ottenere la risposta
-            this.http(method, url, body).then(
-              (response) => {
-                resolve(response.result);
-              }
-            ).catch(
-              (response) => {
-                reject(new RestException(response.error));
-              }
-            );
-          } else {
-            // Costruisco l'oggetto per il messaggio
-            let wsData: WebsocketData = {
-              message: {
-                id: '',
-                method: method,
-                url: this.prefixApi + url,
-                body: body
-              },
-              timestamp: new Date(),
-              resolve: resolve,
-              reject: reject
+          // Inizializzo il timeout per il messaggio
+          const timeoutCode: NodeJS.Timer = setTimeout(
+            () => {
+              // Sollevo l'eccezione nella risposta del messaggio
+              reject(new RestException(timeoutError));
+            },
+          this.trashMessageTimeout);
+
+          // Richiamo la funzione per ottenere la risposta
+          this.http(method, url, body).then(
+            (response) => {
+              resolve(response.result);
             }
+          ).catch(
+            (error) => {
+              reject(error);
+            }
+          ).finally(
+            () => {
+              clearTimeout(timeoutCode);
+            }
+          )
+        } else {
+          // Genero un ID univoco per il websocket
+          const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+          let id: string = '';
 
-            // Genero un ID univoco per il websocket
-            const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-            do {
-                wsData.message.id = '';
-        
-                for (let i=0; i<20; i++) {
-                    wsData.message.id += characters.charAt(Math.floor(Math.random() * characters.length));
-                }
-            } while(this.wsMessages.find(ws => ws.message.id === wsData.message.id) != undefined);
-            
-            // Aggiungo il messaggio all'array
-            this.wsMessages.push(wsData);
-
-            // Scrivo il messaggio su websocket
-            this.websocket?.send(await this.serialize(wsData.message));
+          do {
+              id = '';
+      
+              for (let i=0; i<20; i++) {
+                  id += characters.charAt(Math.floor(Math.random() * characters.length));
+              }
+          } while(this.wsMessages.find(ws => ws.message.id === id) != undefined);
+          
+          // Dichiaro la funzione per il cleanup
+          let cleanupMessage: (() => void) | undefined = undefined;
+          
+          // Costruisco l'oggetto per il messaggio
+          let wsData: WebsocketData = {
+            message: {
+              id: id,
+              method: method,
+              url: this.prefixApi + url,
+              body: body
+            },
+            resolve: (obj: WebsocketResponse) => {
+              if(cleanupMessage != undefined)
+                cleanupMessage();
+              
+              resolve(obj);
+            },
+            reject: (err: RestException) => {
+              if(cleanupMessage != undefined)
+                cleanupMessage();
+              
+              reject(err);
+            }
           }
+
+          // Aggiungo il messaggio all'array dei messaggi in attesa
+          this.wsMessages.push(wsData);
+
+          // Inizializzo il timeout per il messaggio
+          const timeoutCode: NodeJS.Timer = setTimeout(
+            () => {
+              // Sollevo l'eccezione nella risposta del messaggio
+              reject(new RestException(timeoutError));
+              
+              // Richiamo la funzione di cleanup
+              if(cleanupMessage != undefined)
+                cleanupMessage();
+            },
+          this.trashMessageTimeout);
+
+          // Inizializzo la funzione per il cleanup, che viene passata a wsData per riferimento
+          cleanupMessage = () => {
+            // Fermo il timer utilizzato per il timeout
+            clearTimeout(timeoutCode);
+
+            // Rimuovo wsData dall'array
+            this.wsMessages.splice(this.wsMessages.findIndex(wsData => wsData.message.id == wsData.message.id), 1);
+          }
+          
+          // Scrivo il messaggio su websocket
+          this.websocket?.send(await this.serialize(wsData.message));
         }
-      );
+      }
+    );
 
     // Restituisco la risposta delle API
     return response;
@@ -121,7 +178,7 @@ export abstract class ApiClient {
       (resolve) => {
         try {
           this.websocket = new WebSocket((this.useSecureConnection ? 'wss' : 'ws') + '://' + this.domain);
-          
+
           this.websocket.addEventListener('open', 
             () => {
               // Se il logging è attivo, stampo un messaggio informativo
@@ -140,7 +197,7 @@ export abstract class ApiClient {
             () => {
               // Se il logging è attivo, stampo un messaggio informativo
               if(this.log)
-              console.info("Websocket disconnesso");
+                console.info("Websocket disconnesso");
 
               // Modifico il flag per la connessione a false
               this.wsConnected = false;
@@ -148,36 +205,51 @@ export abstract class ApiClient {
               // Termino la promessa riportando false
               resolve(false);
 
-
-              // Imposto il countdown dall'inizio
-              let countdown = this.timeout;
-
-              // Pulisco l'array dei messaggi
-              // TODO: rejecta tutti i messaggi in sospeso
-              this.wsMessages = [];
-
-              // Aspetto che il countdown sia arrivato a zero
-              const timeoutCode = setInterval(
-              () => {
-                // Se il logging è attivo, stampo un messaggio informativo
-                if(this.log)
-                  console.info('Riprovo tra ' + countdown + ' second' + ((countdown === 1) ? 'o' : 'i') + '..');
-
-                // Quando il countdown è a zero
-                if(countdown === 0) {
-                  // Termino il conto alla rovescia
-                  clearInterval(timeoutCode);
-
-                  // Ritento la connessione
-                  this.connectWS();
+              // Sollevo un'eccezione per tutti i messaggi in sospeso
+              this.wsMessages.forEach(
+                (wsData) => {
+                  wsData.reject(new RestException(closedWebsocketError));
                 }
+              );
 
-                // Aggiorno il countdown
-                countdown--;
-              },
-              1000);
+              if(!this.wsClosed) {
+                // Imposto il countdown dall'inizio
+                let countdown = this.reconnectTimeout;
+
+                // Aspetto che il countdown sia arrivato a zero
+                const intervalCode = setInterval(
+                  () => {
+                    // Se il logging è attivo, stampo un messaggio informativo
+                    if(this.log)
+                      console.info('Riprovo tra ' + countdown + ' second' + ((countdown === 1) ? 'o' : 'i') + '..');
+
+                    // Quando il countdown è a zero
+                    if(countdown === 0 || this.wsClosed) {
+                      if(this.log && this.wsClosed)
+                        console.log('Tentativo di riconnessione annullato');
+
+                      // Termino il conto alla rovescia
+                      clearInterval(intervalCode);
+
+                      // Ritento la connessione
+                      if(!this.wsClosed)
+                        this.connectWS();
+                    }
+
+                    // Aggiorno il countdown
+                    countdown--;
+                  },
+                1000);
+              }
             }
           );
+
+        this.websocket.addEventListener('error', 
+          (err) => {
+            if(this.log)
+              console.error('Errore WebSocket: ' + err.message);
+          }
+        );
 
           this.websocket.addEventListener('message',
             async (event) => {
@@ -196,9 +268,6 @@ export abstract class ApiClient {
                 wsData.resolve(response.result);
               else
                 wsData.reject(new RestException(response.error));
-          
-              // Rimuovo il messaggio in sospeso dall'array
-              this.wsMessages.splice(this.wsMessages.findIndex(wsData => wsData.message.id == response.id), 1);
             }
           );
         } catch (exception) {
@@ -264,10 +333,29 @@ export abstract class ApiClient {
 
   /**
    * Esegue una chiamata HTTP
-   * @param method Il metodo della chiamata GTTP
+   * @param method Il metodo della chiamata HTTP
    * @param url L'url al quale eseguire la chiamata HTTP
    * @param body Il body da allegare alla chiamata HTTP
    */
   protected abstract http(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: any): Promise<any>;
 
+}
+
+
+/*
+ * Errors list
+ */
+export const timeoutError: WebsocketError = {              // Indica il contenuto della RestException da sollevare nel caso scattasse il timeout
+  responseCode: 500,
+  message: 'Timeout error'
+}
+
+export const closedWebsocketError: WebsocketError = {      // Indica il contenuto della RestException da sollevare nel caso il websocket fosse chiuso
+  responseCode: 500,
+  message: 'The websocket is closed'
+}
+
+export const unknownError: WebsocketError = {              // Indica il contenuto della RestException da sollevare nel caso ci fosse un errore sconosciuto
+  responseCode: 500,
+  message: 'Unknown error'
 }
