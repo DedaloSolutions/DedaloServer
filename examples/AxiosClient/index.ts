@@ -6,6 +6,16 @@ import { RestException } from "./src/classes/RestException";
         // Creo l'apiClient
         const apiClient = new AxiosApiClient(false, 'localhost', '/', 'json');
 
+        // Imposto un handler per evento
+        apiClient.on('echoEvent',
+            (data: any) => {
+                console.log('Arrivato l\'evento con i seguenti dati: ' + JSON.stringify(data));
+            
+                // Distruggo l'apiClient
+                apiClient.deconstructor();
+            }
+        );
+
         // Faccio una richiesta all'endpoint d'esempio
         try {
             const result = await apiClient.call('GET', '/', { name: 'David' });
@@ -18,8 +28,5 @@ import { RestException } from "./src/classes/RestException";
                 console.error('Errore: ' + JSON.stringify(error));
             }
         }
-
-        // Distruggo l'apiClient
-        apiClient.deconstructor();
     }
 )();

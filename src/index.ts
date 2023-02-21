@@ -5,7 +5,8 @@ import { ExampleController } from './controllers/ExampleController';
 const api = new RestApi({
     url: '/',
     controllers: [{ controller: ExampleController, url: '/' }],
-    http: true
+    http: true,
+    websocket: true
 });
 
 // Stampo un messaggio informativo

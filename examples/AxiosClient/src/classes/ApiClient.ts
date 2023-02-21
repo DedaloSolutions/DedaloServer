@@ -7,21 +7,21 @@ import { WebsocketError } from '../interfaces/WebsocketError';
 
 
 export abstract class ApiClient {
-  protected readonly useSecureConnection: boolean;                 // Indica se usare una connessione sicura (https, wss) o meno (http, ws)
-  protected readonly domain: string;                               // Indica il dominio da utilizzare per la connessione
-  protected readonly prefixApi: string;                            // Indica il prefisso da aggiungere alle richieste API
-  private readonly contentType: 'json' | 'bson';                   // Indica che tipo di protocollo seguire; dev'essere coerente con le API
+  protected readonly useSecureConnection: boolean;                           // Indica se usare una connessione sicura (https, wss) o meno (http, ws)
+  protected readonly domain: string;                                         // Indica il dominio da utilizzare per la connessione
+  protected readonly prefixApi: string;                                      // Indica il prefisso da aggiungere alle richieste API
+  private readonly contentType: 'json' | 'bson';                             // Indica che tipo di protocollo seguire; dev'essere coerente con le API
   
-  private readonly log: boolean = true;                            // Indica se stampare dei messaggi informativi a console
-  private readonly reconnectTimeout: number = 5;                   // Indica il numero di secondi da attendere prima di tentare una nuova connessione,
-  private readonly trashMessageTimeout: number = 10000;             // Indica il numero di ms da attendere prima di sollevare un'eccezione timeout
+  private readonly log: boolean = true;                                      // Indica se stampare dei messaggi informativi a console
+  private readonly reconnectTimeout: number = 5;                             // Indica il numero di secondi da attendere prima di tentare una nuova connessione,
+  private readonly trashMessageTimeout: number = 10000;                      // Indica il numero di ms da attendere prima di sollevare un'eccezione timeout
 
   private websocket?: WebSocket;
-  private wsConnected: boolean = false;                            // Indica se il websocket è connesso o meno
-  private wsClosed: boolean = false;                               // Indica se il websocket è chiuso definitivamente, ovvero se la classe è stata decostruita
-  private wsFirstAttempt: boolean;                                 // Indica se il primo tentativo di connessione al websocket è stato fatto
-  private wsMessages: Array<WebsocketData> = [];                   // Contiene tutti i messaggi inviati dal websocket in attesa di una risposta
-                                                                   //   in caso la precedente non sia stata conclusa con successo
+  private wsConnected: boolean = false;                                      // Indica se il websocket è connesso o meno
+  private wsClosed: boolean = false;                                         // Indica se il websocket è chiuso definitivamente, ovvero se la classe è stata decostruita
+  private wsFirstAttempt: boolean;                                           // Indica se il primo tentativo di connessione al websocket è stato fatto
+  private wsMessages: Array<WebsocketData> = [];                             // Contiene tutti i messaggi inviati dal websocket in attesa di una risposta n caso la precedente non sia stata conclusa con successo
+  private callbacks: { [event: string]: Array<(data: any) => void> } = { }
 
   /**
    * Costruttore della classe ApiClient
@@ -44,6 +44,7 @@ export abstract class ApiClient {
    * Termina la connessione websocket, se disponibile
    */
   deconstructor() {
+    this.callbacks = {};
     this.websocket?.close();
     this.wsClosed = true;
   }
@@ -244,18 +245,27 @@ export abstract class ApiClient {
             }
           );
 
-        this.websocket.addEventListener('error', 
-          (err) => {
-            if(this.log)
-              console.error('Errore WebSocket: ' + err.message);
-          }
-        );
+          this.websocket.addEventListener('error', 
+            (err) => {
+              if(this.log)
+                console.error('Errore WebSocket: ' + err.message);
+            }
+          );
 
           this.websocket.addEventListener('message',
             async (event) => {
               // Deserializzo la risposta in WebsocketResponse
               let response: WebsocketResponse = <WebsocketResponse> await this.deserialize(<any> event.data);
       
+              // Se non c'è nessun id, si tratta di un evento
+              if(response.id == undefined) {
+                if(this.callbacks[response.event] != undefined)
+                  for(const callback of this.callbacks[response.event])
+                    callback(response.data);
+
+                return;
+              }
+
               // Cerco il messaggio inviato precedentemente
               let wsData: WebsocketData | undefined = this.wsMessages.find(wsData => wsData.message.id === response.id);
           
@@ -330,6 +340,45 @@ export abstract class ApiClient {
     }
   }
 
+
+  /**
+   * 
+   * @param event 
+   * @param callback 
+   */
+  public on(event: string, callback: (data: any) => void): void {
+    if(this.callbacks[event] == undefined)
+      this.callbacks[event] = [];
+
+    this.callbacks[event].push(callback);
+  }
+
+  /**
+   * 
+   * @param event 
+   * @param callback 
+   * @returns 
+   */
+  public off(event: string, callback?: (data: any) => void): boolean {
+    if(this.callbacks[event] == undefined)
+      return false;
+    
+    if(callback == undefined)
+      this.callbacks[event] = [];
+    else
+      for(let i=0; i<this.callbacks[event].length; i++) {
+        const _callback = this.callbacks[event][i];
+
+        if(callback === _callback) {
+          this.callbacks[event].splice(i, 1);
+          return true;
+        }
+      }
+
+    return false;
+  }
+
+  
 
   /**
    * Esegue una chiamata HTTP

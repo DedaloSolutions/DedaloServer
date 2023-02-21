@@ -20,6 +20,7 @@ import WebsocketMessage from '../interfaces/WebsocketMessage';
 
 import endpointSymbol from '../decorators/Endpoint/Symbol'
 import checkSymbol from '../decorators/Auth/Symbol';
+import Shared from '../interfaces/Shared';
 
 
 
@@ -232,7 +233,7 @@ export default class {
                     for (let i=0; i<20; i++) {
                         wsData.id += characters.charAt(Math.floor(Math.random() * characters.length));
                     }
-                } while(this.arrayWs.find(ws => ws.id === wsData.id) != undefined);
+                } while(wsData.id == 'broadcast' || this.arrayWs.find(ws => ws.id === wsData.id) != undefined);
                 
                 // Aggiungo le informazioni relative al websocket nell'array
                 this.arrayWs.push(wsData);
@@ -431,7 +432,7 @@ export default class {
 
 
                 // Richiamo l'endpoint
-                let requestResult = await this.call(request.method, url, body, {}, getCookie, setCookie);
+                let requestResult = await this.call(request.method, url, body, {}, undefined, getCookie, setCookie);
                 
                 // Stampo la risposta nella richiesta HTTP
                 let formattedResponse = this.formatResult(requestResult);
@@ -484,7 +485,7 @@ export default class {
             ...(
                 await new Promise<any>(
                     (resolve) => {
-                        this.call(message.method, message.url, message.body, ((wsData.shared == undefined) ? {} : wsData.shared)).then(
+                        this.call(message.method, message.url, message.body, ((wsData.shared == undefined) ? {} : wsData.shared), wsData.id).then(
                             (response) => {
                                 resolve(this.formatResult(response));
                             }
@@ -512,11 +513,12 @@ export default class {
      * @param url L'url della chiamata API
      * @param body Il body passato alla chiamata API
      * @param shared L'oggetto da passare in this.shared
+     * @param websocketId L'id del websocket
      * @param getCookie La funzione da utilizzare per ottenere l'oggetto dei cookie. Disponibile solo per le richieste HTTP.
      * @param setCookie La funzione da utilizzare per impostare un cookie. Disponibile solo per le richieste HTTP.
      * @returns Un oggetto formattato con le funzioni formatResult e formatError
      */
-    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: { [key: string]: any } = {}, shared: { [key: string]: any } = {}, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
+    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: { [key: string]: any } = {}, shared: { [key: string]: any } = {}, websocketId?: string, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
         // Dichiaro la connessione all'esterno del try-catch per la chiusura
         let connection: undefined | mysql.Connection = undefined;
 
@@ -533,9 +535,11 @@ export default class {
 
             const tmpThis = {
                 body: Object.freeze(body),
+                websocketId: websocketId,
                 getCookie: getCookie,
                 setCookie: setCookie,
                 connection: connection,
+                api: this,
                 shared: shared
             }
 
@@ -963,14 +967,33 @@ export default class {
     }
 
 
-    protected getWebsocket(): Array<any> {
+    /**
+     * Ottiene un'array di websocket con i relativi dati collegati
+     */
+    public getWebsocket(): Array<{ id: string, shared: Shared }> {
         return this.arrayWs.map(
             (wsData) => {
                 return {
                     id: wsData.id,
-                    shared: wsData.shared
+                    shared: (wsData.shared == undefined) ? {} : wsData.shared
                 }
             }
         );
+    }
+
+    /**
+     * Emette un evento per uno o più websocket
+     * @param id L'id o gli ids a cui emettere l'evento. Se è specificato "breadcast", viene mandato a tutti i websocket
+     * @param event Il nome dell'evento da emettere
+     * @param data I dati relativi all'evento
+     */
+    public async emit(id: string | string[] | 'broadcast', event: string, data: any) {
+        if(!Array.isArray(id) && id !== 'broadcast')
+            id = [ id ];
+
+        const buffer: Buffer = (await this.serialize({ event: event, data: data })).content;
+        for(const wsData of this.arrayWs)
+            if(id === 'broadcast' || id.includes(wsData.id))
+                wsData.ws.send(buffer);
     }
 }
