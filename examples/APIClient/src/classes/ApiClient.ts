@@ -2,7 +2,6 @@ import * as BSON from 'bson';
 import { RestException } from './RestException';
 import { WebsocketData } from '../interfaces/WebsocketData';
 import { WebsocketResponse } from '../interfaces/WebsocketResponse';
-import { WebSocket } from 'ws';
 import { WebsocketError } from '../interfaces/WebsocketError';
 
 
@@ -16,12 +15,11 @@ export abstract class ApiClient {
   private readonly reconnectTimeout: number = 5;                             // Indica il numero di secondi da attendere prima di tentare una nuova connessione,
   private readonly trashMessageTimeout: number = 10000;                      // Indica il numero di ms da attendere prima di sollevare un'eccezione timeout
 
-  private websocket?: WebSocket;
   private wsConnected: boolean = false;                                      // Indica se il websocket è connesso o meno
   private wsClosed: boolean = false;                                         // Indica se il websocket è chiuso definitivamente, ovvero se la classe è stata decostruita
-  private wsFirstAttempt: boolean;                                           // Indica se il primo tentativo di connessione al websocket è stato fatto
+  private wsFirstAttempt: boolean = false;                                   // Indica se il primo tentativo di connessione al websocket è stato fatto
   private wsMessages: Array<WebsocketData> = [];                             // Contiene tutti i messaggi inviati dal websocket in attesa di una risposta n caso la precedente non sia stata conclusa con successo
-  private callbacks: { [event: string]: Array<(data: any) => void> } = { }
+  private callbacks: { [event: string]: Array<(data: any, event: string) => void> } = {}
 
   /**
    * Costruttore della classe ApiClient
@@ -30,14 +28,12 @@ export abstract class ApiClient {
    * @param prefixApi Indica il prefisso da aggiungere alle richieste API
    * @param contentType Indica che tipo di protocollo seguire; dev'essere coerente con le API
    */
-  constructor(useSecureConnection: boolean, domain: string, prefixApi: string = '/', contentType: 'json' | 'bson' = 'json', websocketEnabled: boolean = true) {
+  constructor(useSecureConnection: boolean, domain: string, prefixApi: string = '/', contentType: 'json' | 'bson' = 'json') {
     this.useSecureConnection = useSecureConnection;
     this.domain = domain;
     this.prefixApi = prefixApi;
     this.contentType = contentType;
-    this.wsFirstAttempt = !websocketEnabled;
   }
-
 
   /**
    * Decostruttore della classe ApiClient
@@ -45,10 +41,9 @@ export abstract class ApiClient {
    */
   deconstructor() {
     this.callbacks = {};
-    this.websocket?.close();
+    this.disconnectWebsocket();
     this.wsClosed = true;
   }
-
 
   /**
    * Effettua una richiesta HTTP alle API; solleva una RestException in caso di errore delle API
@@ -61,7 +56,7 @@ export abstract class ApiClient {
   public async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: any): Promise<any> {
     if(!this.wsFirstAttempt) {
       this.wsFirstAttempt = true;
-      await this.connectWS();
+      await this.connectWebsocket((this.useSecureConnection ? 'wss' : 'ws') + '://' + this.domain);
     }
 
     // Eseguo la richiesta alle API
@@ -160,7 +155,7 @@ export abstract class ApiClient {
           }
           
           // Scrivo il messaggio su websocket
-          this.websocket?.send(await this.serialize(wsData.message));
+          this.sendWebsocket(await this.serialize(wsData.message));
         }
       }
     );
@@ -170,126 +165,44 @@ export abstract class ApiClient {
   }
 
 
-  
+
   /**
-   * Funzione per connettere il websocket
+   * Aggiunge una handler per un evento
+   * @param event Il nome dell'evento
+   * @param callback La funzione da richiamare al verificarsi dell'evento
    */
-  protected async connectWS(): Promise<boolean> {
-    return new Promise(
-      (resolve) => {
-        try {
-          this.websocket = new WebSocket((this.useSecureConnection ? 'wss' : 'ws') + '://' + this.domain);
+  public on(event: string, callback: (data: any, event: string) => void): void {
+    if(this.callbacks[event] == undefined)
+      this.callbacks[event] = [];
 
-          this.websocket.addEventListener('open', 
-            () => {
-              // Se il logging è attivo, stampo un messaggio informativo
-              if(this.log)
-                console.info('Websocket connesso');
+    this.callbacks[event].push(callback);
+  }
 
-              // Modifico il flag per la connessione a true
-              this.wsConnected = true;
+  /**
+   * Rimuove un handler per un evento. Se l'handler è stato associato più volte, viene rimosso solo alla prima corrispondenza (older).
+   * @param event Il nome dell'evento
+   * @param callback Opzionale, la funzione associata all'evento precedentemente. Se non presente, rimuove tutte le funzioni associate all'evento.
+   * @returns Un boolean che indica se l'handler era presente o meno
+   */
+  public off(event: string, callback?: (data: any, event: string) => void): boolean {
+    if(this.callbacks[event] == undefined)
+      return false;
+    
+    if(callback == undefined)
+      this.callbacks[event] = [];
+    else
+      for(let i=0; i<this.callbacks[event].length; i++) {
+        const _callback = this.callbacks[event][i];
 
-              // Termino la promessa riportando true
-              resolve(true);
-            }
-          );
-
-          this.websocket.addEventListener('close', 
-            () => {
-              // Se il logging è attivo, stampo un messaggio informativo
-              if(this.log)
-                console.info("Websocket disconnesso");
-
-              // Modifico il flag per la connessione a false
-              this.wsConnected = false;
-
-              // Termino la promessa riportando false
-              resolve(false);
-
-              // Sollevo un'eccezione per tutti i messaggi in sospeso
-              this.wsMessages.forEach(
-                (wsData) => {
-                  wsData.reject(new RestException(closedWebsocketError));
-                }
-              );
-
-              if(!this.wsClosed) {
-                // Imposto il countdown dall'inizio
-                let countdown = this.reconnectTimeout;
-
-                // Aspetto che il countdown sia arrivato a zero
-                const intervalCode = setInterval(
-                  () => {
-                    // Se il logging è attivo, stampo un messaggio informativo
-                    if(this.log)
-                      console.info('Riprovo tra ' + countdown + ' second' + ((countdown === 1) ? 'o' : 'i') + '..');
-
-                    // Quando il countdown è a zero
-                    if(countdown === 0 || this.wsClosed) {
-                      if(this.log && this.wsClosed)
-                        console.log('Tentativo di riconnessione annullato');
-
-                      // Termino il conto alla rovescia
-                      clearInterval(intervalCode);
-
-                      // Ritento la connessione
-                      if(!this.wsClosed)
-                        this.connectWS();
-                    }
-
-                    // Aggiorno il countdown
-                    countdown--;
-                  },
-                1000);
-              }
-            }
-          );
-
-          this.websocket.addEventListener('error', 
-            (err) => {
-              if(this.log)
-                console.error('Errore WebSocket: ' + err.message);
-            }
-          );
-
-          this.websocket.addEventListener('message',
-            async (event) => {
-              // Deserializzo la risposta in WebsocketResponse
-              let response: WebsocketResponse = <WebsocketResponse> await this.deserialize(<any> event.data);
-      
-              // Se non c'è nessun id, si tratta di un evento
-              if(response.id == undefined) {
-                if(this.callbacks[response.event] != undefined)
-                  for(const callback of this.callbacks[response.event])
-                    callback(response.data);
-
-                return;
-              }
-
-              // Cerco il messaggio inviato precedentemente
-              let wsData: WebsocketData | undefined = this.wsMessages.find(wsData => wsData.message.id === response.id);
-          
-              // Ignoro i messaggi per il quale ho già avuto una risposta o che hanno un id errato
-              if(wsData === undefined)
-                return;
-              
-              // Controllo se c'è un risultato o un errore e richiamo la funzione relativa della promise
-              if(response.result != undefined)
-                wsData.resolve(response.result);
-              else
-                wsData.reject(new RestException(response.error));
-            }
-          );
-        } catch (exception) {
-          // Termino la promise con false
-          resolve(false);
-
-          // Tento la riconnessione
-          this.connectWS();
+        if(callback === _callback) {
+          this.callbacks[event].splice(i, 1);
+          return true;
         }
       }
-    )
+
+    return false;
   }
+
 
 
   /**
@@ -339,46 +252,102 @@ export abstract class ApiClient {
         return BSON.deserialize(obj);
     }
   }
-
-
-  /**
-   * 
-   * @param event 
-   * @param callback 
-   */
-  public on(event: string, callback: (data: any) => void): void {
-    if(this.callbacks[event] == undefined)
-      this.callbacks[event] = [];
-
-    this.callbacks[event].push(callback);
-  }
-
-  /**
-   * 
-   * @param event 
-   * @param callback 
-   * @returns 
-   */
-  public off(event: string, callback?: (data: any) => void): boolean {
-    if(this.callbacks[event] == undefined)
-      return false;
-    
-    if(callback == undefined)
-      this.callbacks[event] = [];
-    else
-      for(let i=0; i<this.callbacks[event].length; i++) {
-        const _callback = this.callbacks[event][i];
-
-        if(callback === _callback) {
-          this.callbacks[event].splice(i, 1);
-          return true;
-        }
-      }
-
-    return false;
-  }
-
   
+
+
+  /**
+   * Funzione da richiamare all'apertura della connessione del websocket
+   */
+  protected websocketOpened(): void {
+    // Se il logging è attivo, stampo un messaggio informativo
+    if(this.log)
+      console.info('Websocket connesso');
+
+    // Modifico il flag per la connessione a true
+    this.wsConnected = true;
+  }
+
+  /**
+   * Funzione da richiamare all'arrivo di un nuovo messaggio dal websocket
+   * @param data I dati arrivati dal websocket
+   */
+  protected async websocketMessage(data: any): Promise<void> {
+    // Deserializzo la risposta in WebsocketResponse
+    let response: WebsocketResponse = <WebsocketResponse> await this.deserialize(data);
+    
+    // Se non c'è nessun id, si tratta di un evento
+    if(response.id == undefined) {
+      if(this.callbacks[response.event] != undefined)
+        for(const callback of this.callbacks[response.event])
+          callback(response.data, response.event);
+
+      return;
+    }
+
+    // Cerco il messaggio inviato precedentemente
+    let wsData: WebsocketData | undefined = this.wsMessages.find(wsData => wsData.message.id === response.id);
+
+    // Ignoro i messaggi per il quale ho già avuto una risposta o che hanno un id errato
+    if(wsData === undefined)
+      return;
+    
+    // Controllo se c'è un risultato o un errore e richiamo la funzione relativa della promise
+    if(response.result != undefined)
+      wsData.resolve(response.result);
+    else
+      wsData.reject(new RestException(response.error));
+  }
+
+  /**
+   * Funzione da richiamare alla chiusura della connessione del websocket
+   */
+  protected websocketClosed(): void {
+    // Se il logging è attivo, stampo un messaggio informativo
+    if(this.log)
+      console.info("Websocket disconnesso");
+
+    // Modifico il flag per la connessione a false
+    this.wsConnected = false;
+
+    // Sollevo un'eccezione per tutti i messaggi in sospeso
+    this.wsMessages.forEach(
+      (wsData) => {
+        wsData.reject(new RestException(closedWebsocketError));
+      }
+    );
+
+    if(!this.wsClosed) {
+      // Imposto il countdown dall'inizio
+      let countdown = this.reconnectTimeout;
+
+      // Aspetto che il countdown sia arrivato a zero
+      const intervalCode = setInterval(
+        () => {
+          // Se il logging è attivo, stampo un messaggio informativo
+          if(this.log)
+            console.info('Riprovo tra ' + countdown + ' second' + ((countdown === 1) ? 'o' : 'i') + '..');
+
+          // Quando il countdown è a zero
+          if(countdown === 0 || this.wsClosed) {
+            if(this.log && this.wsClosed)
+              console.log('Tentativo di riconnessione annullato');
+
+            // Termino il conto alla rovescia
+            clearInterval(intervalCode);
+
+            // Ritento la connessione
+            if(!this.wsClosed)
+              this.connectWebsocket((this.useSecureConnection ? 'wss' : 'ws') + '://' + this.domain);
+          }
+
+          // Aggiorno il countdown
+          countdown--;
+        },
+      1000);
+    }
+  }
+
+
 
   /**
    * Esegue una chiamata HTTP
@@ -388,6 +357,23 @@ export abstract class ApiClient {
    */
   protected abstract http(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: any): Promise<any>;
 
+
+  /**
+   * Invia dei dati sul websocket
+   * @param data I dati da inviare
+   */
+  protected abstract sendWebsocket(data: any): void;
+
+  /**
+   * Connette il websocket. Tutti gli eventi del websocket devono essere collegati ai relativi handler qui.
+   * @param url L'url al quale connettersi
+   */
+  protected abstract connectWebsocket(url: string): Promise<boolean>;
+
+  /**
+   * Disconnette il websocket
+   */
+  protected abstract disconnectWebsocket(): void;
 }
 
 

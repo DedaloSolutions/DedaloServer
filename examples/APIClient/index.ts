@@ -1,17 +1,17 @@
-import { AxiosApiClient } from "./src/AxiosApiClient"
+import { CustomApiClient } from "./src/CustomApiClient"
 import { RestException } from "./src/classes/RestException";
 
 (
     async () => {
         // Creo l'apiClient
-        const apiClient = new AxiosApiClient(false, 'localhost', '/', 'json');
-
+        const apiClient = new CustomApiClient(false, 'localhost', '/', 'json');
+        
         // Imposto un handler per evento
         apiClient.on('echoEvent',
             (data: any) => {
                 console.log('Arrivato l\'evento con i seguenti dati: ' + JSON.stringify(data));
-            
-                // Distruggo l'apiClient
+
+                // Disconnetto il client
                 apiClient.deconstructor();
             }
         );

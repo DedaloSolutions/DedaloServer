@@ -991,6 +991,9 @@ export default class {
         if(!Array.isArray(id) && id !== 'broadcast')
             id = [ id ];
 
+        if(event === '*')
+            throw new Error('You can\'t use the * (wildcard) as a name of event');
+            
         const buffer: Buffer = (await this.serialize({ event: event, data: data })).content;
         for(const wsData of this.arrayWs)
             if(id === 'broadcast' || id.includes(wsData.id))
