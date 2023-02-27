@@ -4,7 +4,8 @@ import * as mysql from 'mysql2/promise';
 import * as ssh2 from 'ssh2';
 import * as fs from 'fs';
 import * as BSON from 'bson';
-import * as crypto from 'crypto';
+import * as crypto from 'node:crypto';
+
 import { WebSocketServer, WebSocket } from 'ws';
 
 import Controller from './Controller';
