@@ -1,1 +1,1 @@
-export default Symbol("check");
+export default Symbol("API:auth");

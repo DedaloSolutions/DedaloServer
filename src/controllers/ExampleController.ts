@@ -1,5 +1,6 @@
-import { Controller, Get } from "../../APIServer";
+import { Controller, Url, Get } from "../../APIServer";
 
+@Url('/')
 export class ExampleController extends Controller {
     
     @Get('/')

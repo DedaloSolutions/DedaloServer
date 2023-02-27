@@ -1,1 +1,1 @@
-export default Symbol("endpoint");
+export default Symbol("API:endpoint");

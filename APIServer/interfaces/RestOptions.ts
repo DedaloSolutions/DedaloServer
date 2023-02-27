@@ -3,7 +3,7 @@ import Controller from "../classes/Controller"
 // Interfaccia per le opzioni da inserire nel costruttore
 export default interface RestOptions {
     url: string,
-    controllers: Array<{ controller: typeof Controller, url: string }>
+    controllers: Array<typeof Controller>,
     response: 'json' | 'bson' | 'raw',
     auth?: {
         authController: typeof Controller,

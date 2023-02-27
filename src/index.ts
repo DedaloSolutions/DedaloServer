@@ -4,7 +4,7 @@ import { ExampleController } from './controllers/ExampleController';
 
 const api = new RestApi({
     url: '/',
-    controllers: [{ controller: ExampleController, url: '/' }],
+    controllers: [ ExampleController ],
     http: true,
     websocket: true
 });

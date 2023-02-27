@@ -18,8 +18,9 @@ import RestOptions from '../interfaces/RestOptions';
 import WebsocketData from '../interfaces/WebsocketData';
 import WebsocketMessage from '../interfaces/WebsocketMessage';
 
-import endpointSymbol from '../decorators/Endpoint/Symbol'
-import checkSymbol from '../decorators/Auth/Symbol';
+import controllerSymbol from '../decorators/Url/Symbol';
+import endpointSymbol from '../decorators/Endpoint/Symbol';
+import authSymbol from '../decorators/Auth/Symbol';
 import Shared from '../interfaces/Shared';
 
 
@@ -126,23 +127,24 @@ export default class {
         this.options.controllers.forEach(
             (controller) => {
                 // Formatto correttamente l'url
-                controller.url = controller.url.startsWith('/') ? controller.url.slice(1) : controller.url; // Rimuovo lo slash iniziale, se presente
-                controller.url = controller.url.endsWith('/') ? controller.url : controller.url + '/'; // Aggiungo lo slash finale, se mancante
-                controller.url = (controller.url === '/') ? '' : controller.url;
+                let url = Reflect.getMetadata(controllerSymbol, controller);
+                url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash iniziale, se presente
+                url = url.endsWith('/') ? url : url + '/'; // Aggiungo lo slash finale, se mancante
+                url = (url === '/') ? '' : url;
 
                 // Ottengo i nomi delle proprietà statiche del controller
-                let fnNames: Array<string> = Object.getOwnPropertyNames(controller.controller);
+                let fnNames: Array<string> = Object.getOwnPropertyNames(controller);
                 let authFnNames: Array<string> = Object.keys(this.authFns);
                 
                 for(let i=0; i<fnNames.length; i++) {
                     let functionName: string = fnNames[i];
 
                     // Estraggo solo le funzioni statiche
-                    if(['length', 'name', 'prototype'].includes(functionName) || typeof (<any> controller.controller)[functionName] !== 'function')
+                    if(['length', 'name', 'prototype'].includes(functionName) || typeof (<any> controller)[functionName] !== 'function')
                         continue;
 
-                    let fn: Function = (<any> controller.controller)[functionName];
-                    let args: Argument[] | undefined = this.getArgsFromFunction(controller.controller, fn);
+                    let fn: Function = (<any> controller)[functionName];
+                    let args: Argument[] | undefined = this.getArgsFromFunction(controller, fn);
 
                     if(args == undefined)
                         continue;
@@ -152,8 +154,8 @@ export default class {
                         arguments: args,
                         needAtLeastOneArgument: args.some((arg) => !arg.hasDefaultValue),
                         metadata: {
-                            endpoint: Reflect.getMetadata(endpointSymbol, controller.controller, functionName),
-                            check: Reflect.getMetadata(checkSymbol, controller.controller, functionName)
+                            endpoint: Reflect.getMetadata(endpointSymbol, controller, functionName),
+                            check: Reflect.getMetadata(authSymbol, controller, functionName)
                         }
                     }
 
@@ -179,7 +181,7 @@ export default class {
                         fnUrl = (fnUrl === '/') ? '' : fnUrl;
                         
                         // Inserisco la funzione nell'urlMap
-                        this.urlMap[fnData.metadata.endpoint.method][this.options.url + controller.url + fnUrl] = fnData;
+                        this.urlMap[fnData.metadata.endpoint.method][this.options.url + url + fnUrl] = fnData;
                         delete fnData.metadata.endpoint;
                     }
                 }
