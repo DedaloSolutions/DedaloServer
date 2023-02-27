@@ -40,8 +40,7 @@ export default class {
 
     protected readonly contentType = {
         'json': 'application/json',
-        'bson': 'application/bson',
-        'raw': 'application/octet-stream'
+        'bson': 'application/bson'
     }
 
     
@@ -614,9 +613,6 @@ export default class {
      * @returns Un oggetto da restituire come risposta alla chiamata API
      */
     protected formatResult(obj: any): any {
-        if(this.options.response === 'raw')
-            return obj;
-        
         return { result: obj }
     }
 
@@ -809,9 +805,6 @@ export default class {
 
             case 'bson':
                 obj = BSON.serialize(obj);
-                break;
-
-            case 'raw':
                 break;
         }
 

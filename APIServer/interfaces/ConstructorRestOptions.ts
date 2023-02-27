@@ -3,7 +3,7 @@ import Controller from "../classes/Controller"
 export default interface ConstructorRestOptions {
     url: string,
     controllers: Array<typeof Controller>,
-    response?: 'json' | 'bson' | 'raw',
+    response?: 'json' | 'bson',
     auth?: {
         authController: typeof Controller,
         defaultFnNames?: string[],
