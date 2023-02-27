@@ -1,4 +1,4 @@
-import { Controller } from "../../RestApi";
+import { Controller } from "../../APIServer";
 
 export class Auth extends Controller {
     

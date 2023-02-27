@@ -1,4 +1,4 @@
-import { Controller, Get } from "../../RestApi";
+import { Controller, Get } from "../../APIServer";
 
 export class ExampleController extends Controller {
     

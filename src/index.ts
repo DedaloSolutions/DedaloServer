@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { RestApi } from '../RestApi';
+import { RestApi } from '../APIServer';
 import { ExampleController } from './controllers/ExampleController';
 
 const api = new RestApi({
