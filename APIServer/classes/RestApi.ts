@@ -127,7 +127,11 @@ export default class {
         this.options.controllers.forEach(
             (controller) => {
                 // Formatto correttamente l'url
-                let url = Reflect.getMetadata(controllerSymbol, controller);
+                let url: string | undefined = Reflect.getMetadata(controllerSymbol, controller);
+
+                if(url == undefined)
+                    throw new Error('The controller ' + controller.name + ' doesn\'t have a url!');
+
                 url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash iniziale, se presente
                 url = url.endsWith('/') ? url : url + '/'; // Aggiungo lo slash finale, se mancante
                 url = (url === '/') ? '' : url;
