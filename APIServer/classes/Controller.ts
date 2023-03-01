@@ -1,5 +1,5 @@
 import { Connection } from 'mysql2';
-import Shared from '../interfaces/Shared';
+import { Shared } from '../interfaces/Shared';
 import RestApi from './RestApi';
 
 // Classe per distinguere i Controller

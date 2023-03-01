@@ -22,7 +22,7 @@ import WebsocketMessage from '../interfaces/WebsocketMessage';
 import controllerSymbol from '../decorators/Url/Symbol';
 import endpointSymbol from '../decorators/Endpoint/Symbol';
 import authSymbol from '../decorators/Auth/Symbol';
-import Shared from '../interfaces/Shared';
+import { Shared } from '../interfaces/Shared';
 
 
 
@@ -228,7 +228,7 @@ export default class {
                 const wsData: WebsocketData = {
                     id: '',
                     ws: ws,
-                    shared: undefined
+                    shared: {}
                 }
     
                 // Genero un ID univoco per il websocket
@@ -491,7 +491,7 @@ export default class {
             ...(
                 await new Promise<any>(
                     (resolve) => {
-                        this.call(message.method, message.url, message.body, ((wsData.shared == undefined) ? {} : wsData.shared), wsData.id).then(
+                        this.call(message.method, message.url, message.body, wsData.shared, wsData.id).then(
                             (response) => {
                                 resolve(this.formatResult(response));
                             }
@@ -524,7 +524,7 @@ export default class {
      * @param setCookie La funzione da utilizzare per impostare un cookie. Disponibile solo per le richieste HTTP.
      * @returns Un oggetto formattato con le funzioni formatResult e formatError
      */
-    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: { [key: string]: any } = {}, shared: { [key: string]: any } = {}, websocketId?: string, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
+    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: { [key: string]: any } = {}, shared: Shared = {}, websocketId?: string, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
         // Dichiaro la connessione all'esterno del try-catch per la chiusura
         let connection: undefined | mysql.Connection = undefined;
 
@@ -975,7 +975,7 @@ export default class {
             (wsData) => {
                 return {
                     id: wsData.id,
-                    shared: (wsData.shared == undefined) ? {} : wsData.shared
+                    shared: wsData.shared
                 }
             }
         );

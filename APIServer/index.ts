@@ -8,7 +8,7 @@ import EndpointData from './interfaces/EndpointData';
 import FunctionData from './interfaces/FunctionData';
 import WebsocketData from './interfaces/WebsocketData';
 import WebsocketMessage from './interfaces/WebsocketMessage';
-import Shared from './interfaces/Shared';
+import { Shared } from './interfaces/Shared';
 
 import Url from './decorators/Url/Url';
 
