@@ -279,14 +279,14 @@ export default class RestApi<T> {
                                     }
 
                                     case 'GET_ALL_WEBSOCKET':
-                                        const promises: Array<Promise<{ id: string, shared: T }>> = [];
+                                        const promises: Array<Promise<{ id: string, common: T }>> = [];
                                     
                                         // Per ogni processo figlio
                                         workers.forEach(
                                             (worker) => {
                                                 // Inserisco in ids la promise in attesa degli id
                                                 promises.push(
-                                                    new Promise<{ id: string, shared: T }>(
+                                                    new Promise<{ id: string, common: T }>(
                                                         (resolve) => {
                                                             // Genero un id univoco per il messaggio
                                                             let messageId: string | undefined = undefined;
@@ -786,13 +786,13 @@ export default class RestApi<T> {
      * @param method Il metodo della chiamata API
      * @param url L'url della chiamata API
      * @param body Il body passato alla chiamata API
-     * @param shared L'oggetto da passare in this.shared
+     * @param common L'oggetto da passare in this.common
      * @param websocketId L'id del websocket
      * @param getCookie La funzione da utilizzare per ottenere l'oggetto dei cookie. Disponibile solo per le richieste HTTP.
      * @param setCookie La funzione da utilizzare per impostare un cookie. Disponibile solo per le richieste HTTP.
      * @returns Un oggetto formattato con le funzioni formatResult e formatError
      */
-    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: { [key: string]: any } = {}, shared: T | undefined = (this.options.common == undefined) ? undefined : new this.options.common(), websocketId?: string, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
+    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: { [key: string]: any } = {}, common: T | undefined = (this.options.common == undefined) ? undefined : new this.options.common(), websocketId?: string, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
         // Dichiaro la connessione all'esterno del try-catch per la chiusura
         let connection: undefined | mysql.Connection = undefined;
 
@@ -814,7 +814,7 @@ export default class RestApi<T> {
                 setCookie: setCookie,
                 connection: connection,
                 api: this,
-                shared: shared
+                common: common
             }
 
             Object.getOwnPropertyNames(fnData.controller.prototype).filter(
