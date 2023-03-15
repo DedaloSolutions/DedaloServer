@@ -30,6 +30,7 @@ export default interface RestOptions {
             password?: string,
             privateKeyPath?: string
         }
-    }
-          
+    },
+    cluster?: { enabled: true, length: number | 'max' } |
+              { enabled: false }
 }

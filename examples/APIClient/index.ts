@@ -4,13 +4,15 @@ import { RestException } from "./src/classes/RestException";
 (
     async () => {
         // Creo l'apiClient
-        const apiClient = new CustomApiClient(false, 'localhost', '/', 'json');
-        
-        // Imposto un handler per evento
-        apiClient.on('echoEvent',
-            (data: any) => {
-                console.log('Arrivato l\'evento con i seguenti dati: ' + JSON.stringify(data));
+        // const apiClient = new CustomApiClient(true, 'certificazione.ikinova.it/api', '/api/', 'json');
 
+        const apiClient = new CustomApiClient(false, 'localhost:9090', '/api/', 'json');
+        
+        apiClient.on('echoEvent',
+            (data, event) => {
+                // Stampo l'evento
+                console.log('E\' stato sollevato l\'evento ' + event + ' con data: ' + JSON.stringify(data));
+                
                 // Disconnetto il client
                 apiClient.deconstructor();
             }

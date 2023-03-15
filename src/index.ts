@@ -2,15 +2,21 @@ import "reflect-metadata";
 import { RestApi } from '../APIServer';
 import { ExampleController } from './controllers/ExampleController';
 
+
+
+
 const api = new RestApi({
-    url: '/',
+    url: '/api/',
     controllers: [ ExampleController ],
-    http: true,
+    http: {
+        enabled: true,
+        port: 9090
+    },
     websocket: true
 });
 
 // Stampo un messaggio informativo
-console.log('Server avviato!');
+// console.log('[' + process.pid + '] Server avviato!');
 
 // All'evento di chiusura, decostruisco le API e termino il processo
 ['SIGINT', 'SIGTERM', 'SIGQUIT'].forEach(
@@ -21,7 +27,7 @@ console.log('Server avviato!');
                 api.decostructor();
         
                 // Stampo un messaggio informativo
-                console.log('Server stoppato!');
+                // console.log('[' + process.pid + '] Server stoppato!');
         
                 // Fermo il processo
                 process.exit();

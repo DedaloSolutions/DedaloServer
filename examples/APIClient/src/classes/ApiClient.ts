@@ -66,7 +66,16 @@ export abstract class ApiClient {
         if(body == undefined)
           body = {};
 
+        // Normalizzo l'url
+        url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
+        url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
+        url = (url === '/') ? '' : url;
+
         if(!this.wsConnected) {
+          // Loggo la provenienza della richiesta
+          if(this.log)
+            console.info('Invio la richiesta attraverso l\'HTTP');
+
           // Calcolo l'url al quale fare la richiesta
           url = (this.useSecureConnection ? 'https' : 'http') + '://' + this.domain + this.prefixApi + url;
 
@@ -93,6 +102,10 @@ export abstract class ApiClient {
             }
           )
         } else {
+          // Loggo la provenienza della richiesta
+          if(this.log)
+            console.info('Invio la richiesta attraverso websocket');
+
           // Genero un ID univoco per il websocket
           const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
           let id: string = '';
@@ -330,7 +343,7 @@ export abstract class ApiClient {
           // Quando il countdown è a zero
           if(countdown === 0 || this.wsClosed) {
             if(this.log && this.wsClosed)
-              console.log('Tentativo di riconnessione annullato');
+              console.info('Tentativo di riconnessione annullato');
 
             // Termino il conto alla rovescia
             clearInterval(intervalCode);

@@ -29,5 +29,6 @@ export default interface ConstructorRestOptions {
             password?: string,
             privateKeyPath?: string
         }
-    }
+    },
+    cluster?: ({ enabled: true, length: number | 'max' } | { enabled: false }) | boolean
 }
