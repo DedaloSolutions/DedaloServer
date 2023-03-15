@@ -1,8 +1,9 @@
 import { Controller } from "../../APIServer";
+import { Common } from "../common";
 
-export class Auth extends Controller {
+export class AuthController extends Controller<Common> {
     
-    public static async isLogged(access_token: string): Promise<boolean> {
+    public async isLogged(access_token: string): Promise<boolean> {
         try {
             // TODO: Crea una funzione di autenticazione
 

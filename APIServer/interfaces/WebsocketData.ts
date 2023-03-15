@@ -1,9 +1,8 @@
 import { WebSocket } from 'ws';
-import { Shared } from "./Shared";
 
 // Interfaccia per i dati da tenere in memoria per ogni websocket
-export default interface WebsocketData {
+export default interface WebsocketData<T> {
     id: string,
     ws: WebSocket,
-    shared: Shared
+    common?: T
 }

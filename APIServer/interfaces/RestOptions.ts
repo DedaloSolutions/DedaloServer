@@ -1,12 +1,12 @@
 import Controller from "../classes/Controller"
 
 // Interfaccia per le opzioni da inserire nel costruttore
-export default interface RestOptions {
+export default interface RestOptions<T> {
     url: string,
-    controllers: Array<typeof Controller>,
+    controllers: Array<typeof Controller<T>>,
     response: 'json' | 'bson',
     auth?: {
-        authController: typeof Controller,
+        authController: typeof Controller<T>,
         defaultFnNames?: string[],
         mustHaveConfirmFromAll?: boolean
     },
@@ -32,5 +32,6 @@ export default interface RestOptions {
         }
     },
     cluster?: { enabled: true, length: number | 'max' } |
-              { enabled: false }
+              { enabled: false },
+    common?: new () => T;
 }

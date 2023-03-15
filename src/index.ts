@@ -1,22 +1,22 @@
 import "reflect-metadata";
 import { RestApi } from '../APIServer';
 import { ExampleController } from './controllers/ExampleController';
-
-
-
+import { AuthController } from './controllers/AuthController';
+import { Common } from "./common";
+import cluster from 'node:cluster';
 
 const api = new RestApi({
     url: '/api/',
     controllers: [ ExampleController ],
-    http: {
-        enabled: true,
-        port: 9090
-    },
-    websocket: true
+    auth: { authController: AuthController },
+    http: true,
+    websocket: true,
+    common: Common
 });
 
 // Stampo un messaggio informativo
-// console.log('[' + process.pid + '] Server avviato!');
+if(cluster.isPrimary)
+    console.log('[' + process.pid + '] Server avviato!');
 
 // All'evento di chiusura, decostruisco le API e termino il processo
 ['SIGINT', 'SIGTERM', 'SIGQUIT'].forEach(
@@ -27,7 +27,8 @@ const api = new RestApi({
                 api.decostructor();
         
                 // Stampo un messaggio informativo
-                // console.log('[' + process.pid + '] Server stoppato!');
+                if(cluster.isPrimary)
+                    console.log('[' + process.pid + '] Server stoppato!');
         
                 // Fermo il processo
                 process.exit();

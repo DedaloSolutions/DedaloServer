@@ -1,11 +1,11 @@
 import Controller from "../classes/Controller"
 
-export default interface ConstructorRestOptions {
+export default interface ConstructorRestOptions<T> {
     url: string,
-    controllers: Array<typeof Controller>,
+    controllers: Array<typeof Controller<T>>,
     response?: 'json' | 'bson',
     auth?: {
-        authController: typeof Controller,
+        authController: typeof Controller<T>,
         defaultFnNames?: string[],
         mustHaveConfirmFromAll?: boolean
     },
@@ -30,5 +30,6 @@ export default interface ConstructorRestOptions {
             privateKeyPath?: string
         }
     },
-    cluster?: ({ enabled: true, length: number | 'max' } | { enabled: false }) | boolean
+    cluster?: ({ enabled: true, length: number | 'max' } | { enabled: false }) | boolean,
+    common?: new() => T 
 }

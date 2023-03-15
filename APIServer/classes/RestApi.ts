@@ -27,19 +27,18 @@ import WebsocketMessage from '../interfaces/WebsocketMessage';
 import controllerSymbol from '../decorators/Url/Symbol';
 import endpointSymbol from '../decorators/Endpoint/Symbol';
 import authSymbol from '../decorators/Auth/Symbol';
-import { Shared } from '../interfaces/Shared';
 
 
 
-export default class RestApi {
+export default class RestApi<T> {
     protected clusterMessages: Array<ClusterMessage & { resolve: (data: any) => void }> = [];
-    protected options: RestOptions;
+    protected options: RestOptions<T>;
     protected sshClient?: ssh2.Client;
-    protected arrayWs: Array<WebsocketData> = [];   
-    protected authFns: { [key: string]: FunctionData } = {};
+    protected arrayWs: Array<WebsocketData<T>> = [];   
+    protected authFns: { [key: string]: FunctionData<T> } = {};
     protected urlMap: {
         [key: string]: { // Method
-            [key: string]: EndpointData // Url: EndpointData
+            [key: string]: EndpointData<T> // Url: EndpointData
         }
     };
 
@@ -57,7 +56,7 @@ export default class RestApi {
      * @param authOpt Le opzioni di default per l'autenticazione
      * @param arrController I controller da inserire nelle RestApi
      */
-    constructor(options: ConstructorRestOptions) {
+    constructor(options: ConstructorRestOptions<T>) {
         // Controllo se c'è almeno un controller
         if(options.controllers.length === 0)
             throw new Error('There must be at least one controller');
@@ -78,9 +77,10 @@ export default class RestApi {
             https: (options.https === false || options.https == undefined) ? { enabled: false } : options.https,
             websocket: (typeof options.websocket === 'boolean' || typeof options.websocket === 'undefined') ? { enabled: (options.websocket == undefined) ? false : options.websocket } : options.websocket,
             cors: (typeof options.cors === 'boolean' || typeof options.cors === 'undefined') ? { enabled: (options.cors == undefined) ? false : options.cors } : options.cors,
-            cluster: (options.cluster === undefined || options.cluster === false) ? { enabled: false } : ((options.cluster === true) ? { enabled: true, length: 'max' } : options.cluster)
+            cluster: (options.cluster === undefined || options.cluster === false) ? { enabled: false } : ((options.cluster === true) ? { enabled: true, length: 'max' } : options.cluster),
+            common: options.common
         }
-
+        
         // Se le opzioni per il database sono state definite
         if(options.database != undefined) {
             // Normalizzo le opzioni per il database
@@ -103,15 +103,18 @@ export default class RestApi {
         
         // Carico le funzioni dell'auth controller
         if(this.options.auth?.authController != undefined) {
-            let authFnNames: Array<string> = Object.getOwnPropertyNames(this.options.auth.authController).filter(
-                (fnName) => {
-                    return !['length', 'name', 'prototype'].includes(fnName) && typeof (<any> this.options.auth?.authController)[fnName] === 'function';
-                }
-            );
+            let authFnNames: Array<string> = Object.getOwnPropertyNames(this.options.auth.authController.prototype)
+                                                .filter(
+                                                    (name) => {
+                                                        return name !== 'constructor' &&
+                                                               typeof (<any> this.options.auth!.authController.prototype)[name] === "function" && 
+                                                               !(<any> this.options.auth!.authController.prototype)[name].isStatic;
+                                                    }
+                                                );
 
             for(let i=0; i<authFnNames.length; i++) {
                 // Carico le funzioni dell'auth controller
-                let fn: Function = (<any> this.options.auth.authController)[authFnNames[i]];
+                let fn: Function = (<any> this.options.auth.authController.prototype)[authFnNames[i]];
                 let args: Argument[] | undefined = this.getArgsFromFunction(this.options.auth.authController, fn);
 
                 if(args == undefined)
@@ -119,6 +122,7 @@ export default class RestApi {
                 
                 // Restituisco la funzione
                 this.authFns[authFnNames[i]] = {
+                    controller: this.options.auth.authController,
                     function: fn,
                     arguments: args,
                     needAtLeastOneArgument: args.some((arg) => !arg.hasDefaultValue)
@@ -141,29 +145,30 @@ export default class RestApi {
                 url = (url === '/') ? '' : url;
 
                 // Ottengo i nomi delle proprietà statiche del controller
-                let fnNames: Array<string> = Object.getOwnPropertyNames(controller);
+                let fnNames: Array<string> = Object.getOwnPropertyNames(controller.prototype);
                 let authFnNames: Array<string> = Object.keys(this.authFns);
                 
                 for(let i=0; i<fnNames.length; i++) {
                     let functionName: string = fnNames[i];
 
                     // Estraggo solo le funzioni statiche
-                    if(['length', 'name', 'prototype'].includes(functionName) || typeof (<any> controller)[functionName] !== 'function')
+                    if(functionName === 'constructor' || typeof (<any> controller.prototype)[functionName] !== 'function')
                         continue;
 
-                    let fn: Function = (<any> controller)[functionName];
+                    let fn: Function = (<any> controller.prototype)[functionName];
                     let args: Argument[] | undefined = this.getArgsFromFunction(controller, fn);
 
                     if(args == undefined)
                         continue;
                     
-                    let fnData: EndpointData = {
+                    let fnData: EndpointData<T> = {
+                        controller: controller,
                         function: fn,
                         arguments: args,
                         needAtLeastOneArgument: args.some((arg) => !arg.hasDefaultValue),
                         metadata: {
-                            endpoint: Reflect.getMetadata(endpointSymbol, controller, functionName),
-                            check: Reflect.getMetadata(authSymbol, controller, functionName)
+                            endpoint: Reflect.getMetadata(endpointSymbol, controller.prototype, functionName),
+                            check: Reflect.getMetadata(authSymbol, controller.prototype, functionName)
                         }
                     }
 
@@ -274,14 +279,14 @@ export default class RestApi {
                                     }
 
                                     case 'GET_ALL_WEBSOCKET':
-                                        const promises: Array<Promise<{ id: string, shared: Shared }>> = [];
-
+                                        const promises: Array<Promise<{ id: string, shared: T }>> = [];
+                                    
                                         // Per ogni processo figlio
                                         workers.forEach(
                                             (worker) => {
                                                 // Inserisco in ids la promise in attesa degli id
                                                 promises.push(
-                                                    new Promise<{ id: string, shared: Shared }>(
+                                                    new Promise<{ id: string, shared: T }>(
                                                         (resolve) => {
                                                             // Genero un id univoco per il messaggio
                                                             let messageId: string | undefined = undefined;
@@ -428,7 +433,7 @@ export default class RestApi {
                     }
                 )
             }
-        }      
+        }
 
         // Inizializzo i server necessari: HTTP
         let httpServer: http.Server | undefined = undefined;
@@ -462,10 +467,10 @@ export default class RestApi {
         if(this.options.websocket.enabled) {
             const initWebsocket = async (ws: WebSocket) => {
                 // Genero le informazioni relative al websocket
-                const wsData: WebsocketData = {
+                const wsData: WebsocketData<T> = {
                     id: '',
                     ws: ws,
-                    shared: {}
+                    common: (this.options.common == undefined) ? undefined : new this.options.common()
                 }
     
                 // Genero un ID univoco per il websocket
@@ -702,7 +707,7 @@ export default class RestApi {
 
 
                 // Richiamo l'endpoint
-                let requestResult = await this.call(request.method, url, body, {}, undefined, getCookie, setCookie);
+                let requestResult = await this.call(request.method, url, body, undefined, undefined, getCookie, setCookie);
                 
                 // Stampo la risposta nella richiesta HTTP
                 let formattedResponse = this.formatResult(requestResult);
@@ -740,7 +745,7 @@ export default class RestApi {
      * @param wsData I dati correlati al websocket che esegue la richiesta
      * @param data I dati della richiesta
      */
-    protected async handleWS(wsData: WebsocketData, data: Buffer | ArrayBuffer | Buffer[]): Promise<void> {
+    protected async handleWS(wsData: WebsocketData<T>, data: Buffer | ArrayBuffer | Buffer[]): Promise<void> {
         let message = <WebsocketMessage> this.deserialize(data, this.contentType[this.options.response]);
 
         // Normalizzo l'url
@@ -754,7 +759,7 @@ export default class RestApi {
             ...(
                 await new Promise<any>(
                     (resolve) => {
-                        this.call(message.method, message.url, message.body, wsData.shared, wsData.id).then(
+                        this.call(message.method, message.url, message.body, wsData.common, wsData.id).then(
                             (response) => {
                                 resolve(this.formatResult(response));
                             }
@@ -787,7 +792,7 @@ export default class RestApi {
      * @param setCookie La funzione da utilizzare per impostare un cookie. Disponibile solo per le richieste HTTP.
      * @returns Un oggetto formattato con le funzioni formatResult e formatError
      */
-    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: { [key: string]: any } = {}, shared: Shared = {}, websocketId?: string, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
+    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: { [key: string]: any } = {}, shared: T | undefined = (this.options.common == undefined) ? undefined : new this.options.common(), websocketId?: string, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
         // Dichiaro la connessione all'esterno del try-catch per la chiusura
         let connection: undefined | mysql.Connection = undefined;
 
@@ -797,12 +802,12 @@ export default class RestApi {
                 throw new RestException('404 Not Found', 404);
 
             // Trovo la funzione corrispondente al metodo e all'url
-            let fnData: EndpointData = this.urlMap[method][url];
+            let fnData: EndpointData<T> = this.urlMap[method][url];
  
             // Inizializzo i valori nel Controller
             connection = await this.getConnection();
 
-            const tmpThis = {
+            const tmpThis: any = {
                 body: Object.freeze(body),
                 websocketId: websocketId,
                 getCookie: getCookie,
@@ -811,6 +816,21 @@ export default class RestApi {
                 api: this,
                 shared: shared
             }
+
+            Object.getOwnPropertyNames(fnData.controller.prototype).filter(
+                (name) => {
+                    return name !== 'constructor' &&
+                            typeof (<any> fnData.controller.prototype)[name] === "function" && 
+                            !(<any> fnData.controller.prototype)[name].isStatic;
+                }
+            ).forEach(
+                (fnName) => {
+                    tmpThis[fnName] = (...args: any) => {
+                        return (<any> fnData.controller.prototype)[fnName].apply(tmpThis, args);
+                    }
+                }
+            )
+
 
             // Controllo se la funzione attuale contiene check
             if(this.options.auth != undefined && (fnData.metadata.check != undefined || this.options.auth.defaultFnNames != undefined)) {
@@ -1086,9 +1106,9 @@ export default class RestApi {
      * @param fn La funzione dal quale estrarre i parametri
      * @returns Un'array di parametri, con il nome, valore di default e tipo
      */
-    protected getArgsFromFunction(controller: typeof Controller, fn: Function): Argument[] {
+    protected getArgsFromFunction(controller: typeof Controller<T>, fn: Function): Argument[] {
         let fnSignature: string = fn.toString().split('(', 2)[1].split(')', 2)[0];
-        let types: any = Reflect.getMetadata("design:paramtypes", controller, fn.name);
+        let types: any = Reflect.getMetadata("design:paramtypes", controller.prototype, fn.name);
 
         if(types === undefined)
             console.warn('Function ' + fn.name + ' in ' + controller.name + ' doesn\'t have parameter types');
@@ -1122,7 +1142,7 @@ export default class RestApi {
      * @param body Il body da cui estrapolare i dati
      * @returns Restituisce un'array di dati presi dal body, nell'ordine richiesto dalla funzione
      */
-    protected getArgsFromRequestBody(fnData: FunctionData, body: any): Array<any> {
+    protected getArgsFromRequestBody(fnData: FunctionData<T>, body: any): Array<any> {
         // Ottengo gli argomenti, tratti dall'oggetto body
         let args: Array<any> = [];
     
@@ -1233,9 +1253,9 @@ export default class RestApi {
     /**
      * Ottiene un'array di websocket con i relativi dati collegati
      */
-    public async getWebsocket(): Promise<Array<{ id: string, shared: Shared }>> {
+    public async getWebsocket(): Promise<Array<{ id: string, common?: T }>> {
         if(this.options.cluster?.enabled === true)
-            return new Promise<Array<{ id: string, shared: Shared }>>(
+            return new Promise<Array<{ id: string, common: T }>>(
                 (resolve) => {
                     // Genero un id univoco per il messaggio
                     let messageId: string | undefined = undefined;
@@ -1264,12 +1284,12 @@ export default class RestApi {
         return this._getWebsocket();
     }
 
-    protected async _getWebsocket(): Promise<Array<{ id: string, shared: Shared }>> {
+    protected async _getWebsocket(): Promise<Array<{ id: string, common?: T }>> {
         return this.arrayWs.map(
             (wsData) => {
                 return {
                     id: wsData.id,
-                    shared: wsData.shared
+                    common: wsData.common
                 }
             }
         )
