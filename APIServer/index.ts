@@ -10,7 +10,6 @@ import EndpointData from './interfaces/EndpointData';
 import FunctionData from './interfaces/FunctionData';
 import WebsocketData from './interfaces/WebsocketData';
 import WebsocketMessage from './interfaces/WebsocketMessage';
-import { Shared } from './interfaces/Shared';
 
 import Url from './decorators/Url/Url';
 
@@ -25,7 +24,7 @@ import NoAuthCheck from './decorators/Auth/NoAuthCheck';
 
 
 export { RestApi, Controller, RestException }
-export { Argument, ClusterMessage, ClusterResponse, ConstructorRestOptions, EndpointData, FunctionData, WebsocketData, WebsocketMessage, Shared }
+export { Argument, ClusterMessage, ClusterResponse, ConstructorRestOptions, EndpointData, FunctionData, WebsocketData, WebsocketMessage }
 export { Url }
 export { Get, Post, Put, Delete }
 export { AuthCheck, NoAuthCheck }
