@@ -1110,8 +1110,8 @@ export default class RestApi<T> {
         let fnSignature: string = fn.toString().split('(', 2)[1].split(')', 2)[0];
         let types: any = Reflect.getMetadata("design:paramtypes", controller.prototype, fn.name);
 
-        if(types === undefined)
-            console.warn('Function ' + fn.name + ' in ' + controller.name + ' doesn\'t have parameter types');
+        //if(types === undefined)
+        //    console.warn('Function ' + fn.name + ' in ' + controller.name + ' doesn\'t have parameter types');
 
         return fnSignature.length === 0 ? [] : fnSignature.split(',').map(
             (args, index) => {
