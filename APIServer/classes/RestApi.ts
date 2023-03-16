@@ -1314,7 +1314,7 @@ export default class RestApi<T> {
                         break;
                 }
             }
-        else {
+        else if(message.type === 'response') {
             // Se si tratta di una risposta, controllo se c'è un messaggio al quale rispondere
             for(let i=0; i<this.clusterMessages.length; i++) {
                 const message = this.clusterMessages[i];
