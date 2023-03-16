@@ -4,9 +4,8 @@ import { RestException } from "./src/classes/RestException";
 (
     async () => {
         // Creo l'apiClient
-        // const apiClient = new CustomApiClient(true, 'certificazione.ikinova.it/api', '/api/', 'json');
-
-        const apiClient = new CustomApiClient(false, 'localhost:9090', '/api/', 'json');
+        //const apiClient = new CustomApiClient(true, 'certificazione.ikinova.it/api', '/', 'json');
+        const apiClient = new CustomApiClient(false, 'localhost', '/', 'json');
         
         apiClient.on('echoEvent',
             (data, event) => {

@@ -30,17 +30,17 @@ import authSymbol from '../decorators/Auth/Symbol';
 
 
 
-export default class RestApi<T, G extends { [key: string]: Symbol }> {
+export default class RestApi<T> {
     protected workers: Array<Worker> = [];
     protected clusterMessages: Array<ClusterMessage & { resolve: (data: any) => void }> = [];
 
-    protected options: RestOptions<T, G>;
+    protected options: RestOptions<T>;
     protected sshClient?: ssh2.Client;
     protected arrayWs: Array<WebsocketData<T>> = [];   
-    protected authFns: { [key: string]: FunctionData<T, G> } = {};
+    protected authFns: { [key: string]: FunctionData<T> } = {};
     protected urlMap: {
         [key: string]: { // Method
-            [key: string]: EndpointData<T, G> // Url: EndpointData
+            [key: string]: EndpointData<T> // Url: EndpointData
         }
     };
 
@@ -58,7 +58,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
      * @param authOpt Le opzioni di default per l'autenticazione
      * @param arrController I controller da inserire nelle RestApi
      */
-    constructor(options: ConstructorRestOptions<T, G>) {
+    constructor(options: ConstructorRestOptions<T>) {
         // Controllo se c'è almeno un controller
         if(options.controllers.length === 0)
             throw new Error('There must be at least one controller');
@@ -80,8 +80,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
             websocket: (typeof options.websocket === 'boolean' || typeof options.websocket === 'undefined') ? { enabled: (options.websocket == undefined) ? false : options.websocket } : options.websocket,
             cors: (typeof options.cors === 'boolean' || typeof options.cors === 'undefined') ? { enabled: (options.cors == undefined) ? false : options.cors } : options.cors,
             cluster: (options.cluster === undefined || options.cluster === false) ? { enabled: false } : ((options.cluster === true) ? { enabled: true, length: 'max' } : options.cluster),
-            common: options.common,
-            metadata: options.metadata
+            common: options.common
         }
         
         // Se le opzioni per il database sono state definite
@@ -164,7 +163,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
                     if(args == undefined)
                         continue;
                     
-                    let fnData: EndpointData<T, G> = {
+                    let fnData: EndpointData<T> = {
                         controller: controller,
                         function: fn,
                         arguments: args,
@@ -220,7 +219,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
 
                     // Associo l'handler
                     worker.on('message',
-                        (message: string) => {
+                        (message: ClusterMessage | ClusterResponse) => {
                             this.handleClusterMessage(message, worker);
                         }
                     )
@@ -229,7 +228,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
                 return;
             } else {
                 process.on('message',
-                    async (message: string) => {
+                    async (message: ClusterMessage | ClusterResponse) => {
                         this.handleClusterMessage(message);
                     }
                 )
@@ -302,7 +301,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
                                 });
 
                                 // Mando il messaggio al processo principale
-                                process.send!(JSON.stringify(message));
+                                process.send!(message);
                             }
                         );
 
@@ -603,7 +602,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
                 throw new RestException('404 Not Found', 404);
 
             // Trovo la funzione corrispondente al metodo e all'url
-            let fnData: EndpointData<T, G> = this.urlMap[method][url];
+            let fnData: EndpointData<T> = this.urlMap[method][url];
  
             // Inizializzo i valori nel Controller
             connection = await this.getConnection();
@@ -632,14 +631,6 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
                     }
                 }
             );
-
-            if(this.options.metadata != undefined) {
-                (<Array<keyof G>> Object.keys(this.options.metadata)).forEach(
-                    (key) => {
-                        tmpThis.metadata[key] = Reflect.getMetadata(this.options.metadata![key], fnData.controller.prototype, fnData.function.name)
-                    }
-                )
-            }
 
 
             // Controllo se la funzione attuale contiene check
@@ -916,7 +907,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
      * @param fn La funzione dal quale estrarre i parametri
      * @returns Un'array di parametri, con il nome, valore di default e tipo
      */
-    protected getArgsFromFunction(controller: typeof Controller<T, G>, fn: Function): Argument[] {
+    protected getArgsFromFunction(controller: typeof Controller<T>, fn: Function): Argument[] {
         let fnSignature: string = fn.toString().split('(', 2)[1].split(')', 2)[0];
         let types: any = Reflect.getMetadata("design:paramtypes", controller.prototype, fn.name);
 
@@ -952,7 +943,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
      * @param body Il body da cui estrapolare i dati
      * @returns Restituisce un'array di dati presi dal body, nell'ordine richiesto dalla funzione
      */
-    protected getArgsFromRequestBody(fnData: FunctionData<T, G>, body: any): Array<any> {
+    protected getArgsFromRequestBody(fnData: FunctionData<T>, body: any): Array<any> {
         // Ottengo gli argomenti, tratti dall'oggetto body
         let args: Array<any> = [];
     
@@ -1072,7 +1063,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
             }
 
             if(cluster.isPrimary)
-                return (await this.handleClusterMessage(JSON.stringify(message)))!.data;
+                return (await this.handleClusterMessage(message))!.data;
             else
                 return new Promise<Array<{ id: string, common: T }>>(
                     (resolve) => {
@@ -1089,7 +1080,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
                         });
 
                         // Mando il messaggio al processo principale
-                        process.send!(JSON.stringify(message));
+                        process.send!(message);
                     }
                 );
         }
@@ -1117,7 +1108,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
      */
     public async emit(id: string | string[] | 'broadcast', event: string, data: any) {
         if(this.options.cluster?.enabled === true) {
-            const message = JSON.stringify({
+            const message: ClusterMessage = {
                 type: 'message',
                 event: 'EMIT',
                 data: {
@@ -1125,7 +1116,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
                     event: event,
                     data: data
                 }
-            });
+            };
 
             if(cluster.isPrimary)
                 this.handleClusterMessage(message);    
@@ -1153,16 +1144,14 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
      * @param worker Se il messaggio proviene da un processo figlio, la sua istanza per restituire una risposta
      * @returns La risposta del messaggio o void se non è prevista
      */
-    protected async handleClusterMessage(message: string, worker?: Worker): Promise<ClusterResponse | void> {
-        const eventInfo: ClusterMessage | ClusterResponse = JSON.parse(message);
-
+    protected async handleClusterMessage(message: ClusterMessage | ClusterResponse, worker?: Worker): Promise<ClusterResponse | void> {
         // Se si tratta di un messaggio, rispondo opportunamente al tipo
-        if(eventInfo.type === 'message')
+        if(message.type === 'message')
             if(cluster.isPrimary) {
-                switch(eventInfo.event) {
+                switch(message.event) {
                     case 'IS_ID_AVAILABLE': {
                         const promises: Array<Promise<boolean>> = [];
-                        const id: string = eventInfo.data!.id;
+                        const id: string = message.data!.id;
     
                         // Per ogni processo figlio
                         this.workers.forEach(
@@ -1192,7 +1181,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
                                             });
     
                                             // Mando il messaggio al worker
-                                            worker.send(JSON.stringify(message))
+                                            worker.send(message)
                                         }
                                     )
                                 )
@@ -1205,13 +1194,13 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
                         // Costruisco la risposta
                         const response: ClusterResponse = {
                             type: 'response',
-                            id: eventInfo.id,
+                            id: message.id,
                             data: isAvailable
                         }
     
                         // Mando la risposta al worker
                         if(worker != undefined)
-                            worker.send(JSON.stringify(response));
+                            worker.send(response);
 
                         // Restituisco la risposta
                         return response;
@@ -1247,7 +1236,7 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
                                             });
     
                                             // Mando il messaggio al worker
-                                            worker.send(JSON.stringify(message))
+                                            worker.send(message)
                                         }
                                     )
                                 )
@@ -1257,43 +1246,41 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
                         // Costruisco la risposta
                         const response: ClusterResponse = {
                             type: 'response',
-                            id: eventInfo.id,
+                            id: message.id,
                             data: (await Promise.all(promises)).flat()
                         }
     
                         // Mando la risposta al worker
                         if(worker != undefined)
-                            worker.send(JSON.stringify(response));
+                            worker.send(response);
 
                         // Restituisco la risposta
                         return response;
     
                     case 'EMIT':
                         // Controllo che non venga usato il nome * per non confondere l'accesso a tutti gli eventi dal client
-                        if((Array.isArray(eventInfo.data.ids) && eventInfo.data.ids.includes('*')) || eventInfo.data.ids === '*')
+                        if((Array.isArray(message.data.ids) && message.data.ids.includes('*')) || message.data.ids === '*')
                             throw new Error('You can\'t use the * (wildcard) as a name of event');
     
                         // Per ogni processo figlio
                         this.workers.forEach(
                             (worker) => {
                                 // Mando il messaggio al worker
-                                worker.send(
-                                    JSON.stringify({
+                                worker.send({
                                         type: 'message',
                                         event: 'EMIT',
-                                        data: eventInfo.data
-                                    })
-                                )
+                                        data: message.data
+                                })
                             }
                         );
     
                         break;
                 }
             } else {
-                switch(eventInfo.event) {
+                switch(message.event) {
                     case 'IS_ID_AVAILABLE': 
                         // Ottengo l'id del nuovo websocket
-                        const id: string = eventInfo.data!.id;
+                        const id: string = message.data!.id;
 
                         // Controllo se l'id è disponibile sul worker corrente
                         const isAvailable: boolean = !this.arrayWs.some(wsData => wsData.id === id);
@@ -1301,29 +1288,29 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
                         // Creo la risposta
                         const response: ClusterResponse = {
                             type: 'response',
-                            id: eventInfo.id,
+                            id: message.id,
                             data: isAvailable
                         }
 
                         // Invio la risposta al processo principale
-                        process.send!(JSON.stringify(response));
+                        process.send!(response);
                         break;
 
                     case 'GET_ALL_WEBSOCKET': {
                         // Creo la risposta
                         const response: ClusterResponse = {
                             type: 'response',
-                            id: eventInfo.id,
+                            id: message.id,
                             data: this._getWebsocket()
                         }
 
                         // Invio la risposta al processo principale
-                        process.send!(JSON.stringify(response));
+                        process.send!(response);
                         break;
                     }
 
                     case 'EMIT':
-                        this._emit(eventInfo.data.ids, eventInfo.data.event, eventInfo.data.data);
+                        this._emit(message.data.ids, message.data.event, message.data.data);
                         break;
                 }
             }
@@ -1333,9 +1320,9 @@ export default class RestApi<T, G extends { [key: string]: Symbol }> {
                 const message = this.clusterMessages[i];
 
                 // Se l'id coincide
-                if(message.id === eventInfo.id) {
+                if(message.id === message.id) {
                     // Termino la promise
-                    message.resolve(eventInfo.data);
+                    message.resolve(message.data);
 
                     // Rimuovo il messaggio dall'array
                     this.clusterMessages.splice(i, 1);

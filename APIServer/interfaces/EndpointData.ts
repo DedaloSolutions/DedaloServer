@@ -1,7 +1,7 @@
 import FunctionData from "./FunctionData"
 
 // Interfaccia per rappresentare una funzione che è anche un endpoint
-export default interface EndpointData<T, G extends { [key: string]: Symbol }> extends FunctionData<T, G> {
+export default interface EndpointData<T> extends FunctionData<T> {
     metadata: {
         endpoint?: {
             method: 'GET' | 'POST' | 'PUT' | 'DELETE',

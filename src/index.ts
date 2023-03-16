@@ -6,7 +6,7 @@ import { Common } from "./common";
 import cluster from 'node:cluster';
 
 const api = new RestApi({
-    url: '/api/',
+    url: '/',
     controllers: [ ExampleController ],
     auth: { authController: AuthController },
     http: true,
