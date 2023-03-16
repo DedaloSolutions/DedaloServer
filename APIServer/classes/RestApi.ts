@@ -30,17 +30,17 @@ import authSymbol from '../decorators/Auth/Symbol';
 
 
 
-export default class RestApi<T> {
+export default class RestApi<T, G extends { [key: string]: Symbol }> {
     protected workers: Array<Worker> = [];
     protected clusterMessages: Array<ClusterMessage & { resolve: (data: any) => void }> = [];
 
-    protected options: RestOptions<T>;
+    protected options: RestOptions<T, G>;
     protected sshClient?: ssh2.Client;
     protected arrayWs: Array<WebsocketData<T>> = [];   
-    protected authFns: { [key: string]: FunctionData<T> } = {};
+    protected authFns: { [key: string]: FunctionData<T, G> } = {};
     protected urlMap: {
         [key: string]: { // Method
-            [key: string]: EndpointData<T> // Url: EndpointData
+            [key: string]: EndpointData<T, G> // Url: EndpointData
         }
     };
 
@@ -58,7 +58,7 @@ export default class RestApi<T> {
      * @param authOpt Le opzioni di default per l'autenticazione
      * @param arrController I controller da inserire nelle RestApi
      */
-    constructor(options: ConstructorRestOptions<T>) {
+    constructor(options: ConstructorRestOptions<T, G>) {
         // Controllo se c'è almeno un controller
         if(options.controllers.length === 0)
             throw new Error('There must be at least one controller');
@@ -80,7 +80,8 @@ export default class RestApi<T> {
             websocket: (typeof options.websocket === 'boolean' || typeof options.websocket === 'undefined') ? { enabled: (options.websocket == undefined) ? false : options.websocket } : options.websocket,
             cors: (typeof options.cors === 'boolean' || typeof options.cors === 'undefined') ? { enabled: (options.cors == undefined) ? false : options.cors } : options.cors,
             cluster: (options.cluster === undefined || options.cluster === false) ? { enabled: false } : ((options.cluster === true) ? { enabled: true, length: 'max' } : options.cluster),
-            common: options.common
+            common: options.common,
+            metadata: options.metadata
         }
         
         // Se le opzioni per il database sono state definite
@@ -163,7 +164,7 @@ export default class RestApi<T> {
                     if(args == undefined)
                         continue;
                     
-                    let fnData: EndpointData<T> = {
+                    let fnData: EndpointData<T, G> = {
                         controller: controller,
                         function: fn,
                         arguments: args,
@@ -602,7 +603,7 @@ export default class RestApi<T> {
                 throw new RestException('404 Not Found', 404);
 
             // Trovo la funzione corrispondente al metodo e all'url
-            let fnData: EndpointData<T> = this.urlMap[method][url];
+            let fnData: EndpointData<T, G> = this.urlMap[method][url];
  
             // Inizializzo i valori nel Controller
             connection = await this.getConnection();
@@ -614,7 +615,8 @@ export default class RestApi<T> {
                 setCookie: setCookie,
                 connection: connection,
                 api: this,
-                common: common
+                common: common,
+                metadata: {} 
             }
 
             Object.getOwnPropertyNames(fnData.controller.prototype).filter(
@@ -629,7 +631,15 @@ export default class RestApi<T> {
                         return (<any> fnData.controller.prototype)[fnName].apply(tmpThis, args);
                     }
                 }
-            )
+            );
+
+            if(this.options.metadata != undefined) {
+                (<Array<keyof G>> Object.keys(this.options.metadata)).forEach(
+                    (key) => {
+                        tmpThis.metadata[key] = Reflect.getMetadata(this.options.metadata![key], fnData.controller.prototype, fnData.function.name)
+                    }
+                )
+            }
 
 
             // Controllo se la funzione attuale contiene check
@@ -906,7 +916,7 @@ export default class RestApi<T> {
      * @param fn La funzione dal quale estrarre i parametri
      * @returns Un'array di parametri, con il nome, valore di default e tipo
      */
-    protected getArgsFromFunction(controller: typeof Controller<T>, fn: Function): Argument[] {
+    protected getArgsFromFunction(controller: typeof Controller<T, G>, fn: Function): Argument[] {
         let fnSignature: string = fn.toString().split('(', 2)[1].split(')', 2)[0];
         let types: any = Reflect.getMetadata("design:paramtypes", controller.prototype, fn.name);
 
@@ -942,7 +952,7 @@ export default class RestApi<T> {
      * @param body Il body da cui estrapolare i dati
      * @returns Restituisce un'array di dati presi dal body, nell'ordine richiesto dalla funzione
      */
-    protected getArgsFromRequestBody(fnData: FunctionData<T>, body: any): Array<any> {
+    protected getArgsFromRequestBody(fnData: FunctionData<T, G>, body: any): Array<any> {
         // Ottengo gli argomenti, tratti dall'oggetto body
         let args: Array<any> = [];
     
