@@ -11,7 +11,8 @@ const api = new RestApi({
     auth: { authController: AuthController },
     http: true,
     websocket: true,
-    common: Common
+    common: Common,
+    cluster: true
 });
 
 // Stampo un messaggio informativo

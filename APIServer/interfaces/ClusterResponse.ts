@@ -1,5 +1,5 @@
 export default interface ClusterResponse {
     type: 'response',
-    id: string,
+    id?: string,
     data?: any
 }

@@ -31,7 +31,9 @@ import authSymbol from '../decorators/Auth/Symbol';
 
 
 export default class RestApi<T> {
+    protected workers: Array<Worker> = [];
     protected clusterMessages: Array<ClusterMessage & { resolve: (data: any) => void }> = [];
+
     protected options: RestOptions<T>;
     protected sshClient?: ssh2.Client;
     protected arrayWs: Array<WebsocketData<T>> = [];   
@@ -207,229 +209,27 @@ export default class RestApi<T> {
             if(cluster.isPrimary) {
                 // Creo i processi figli
                 const len: number = (this.options.cluster.length === 'max') ? cpus().length : this.options.cluster.length;
-                const workers: Array<Worker> = [];
 
                 for(let i=0; i<len; i++) {
                     // Creo il processo figlio
                     const worker = cluster.fork();
                     
                     // Inserisco il worker nell'array
-                    workers.push(worker);
+                    this.workers.push(worker);
 
-                    // All'arrivo di un messaggio
+                    // Associo l'handler
                     worker.on('message',
-                        async (message) => {
-                            const eventInfo: ClusterMessage | ClusterResponse = JSON.parse(message);
-
-                            // Se si tratta di un messaggio, rispondo opportunamente al tipo
-                            if(eventInfo.type === 'message')
-                                switch(eventInfo.event) {
-                                    case 'IS_ID_AVAILABLE': {
-                                        const promises: Array<Promise<boolean>> = [];
-                                        const id: string = eventInfo.data!.id;
-
-                                        // Per ogni processo figlio
-                                        workers.forEach(
-                                            (worker) => {
-                                                // Inserisco in ids la promise in attesa degli id
-                                                promises.push(
-                                                    new Promise<boolean>(
-                                                        (resolve) => {
-                                                            // Genero un id univoco per il messaggio
-                                                            let messageId: string | undefined = undefined;
-
-                                                            while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                                                                messageId = RestApi.generateId();
-                                                            
-                                                            // Inizializzo il messaggio
-                                                            const message: ClusterMessage = {
-                                                                type: 'message',
-                                                                id: messageId!,
-                                                                event: 'IS_ID_AVAILABLE',
-                                                                data: { id: id }
-                                                            }
-
-                                                            // Aggiungo il messaggio all'array
-                                                            this.clusterMessages.push({
-                                                                ...message,
-                                                                resolve: resolve
-                                                            });
-
-                                                            // Mando il messaggio al worker
-                                                            worker.send(JSON.stringify(message))
-                                                        }
-                                                    )
-                                                )
-                                            }
-                                        );
-
-                                        // Controllo che tutti abbiano dato l'ok
-                                        const isAvailable = (await Promise.all(promises)).every(available => available);
-
-                                        // Costruisco la risposta
-                                        const response: ClusterResponse = {
-                                            type: 'response',
-                                            id: eventInfo.id!,
-                                            data: isAvailable
-                                        }
-
-                                        // Mando la risposta al worker
-                                        worker.send(JSON.stringify(response));
-                                        break;
-                                    }
-
-                                    case 'GET_ALL_WEBSOCKET':
-                                        const promises: Array<Promise<{ id: string, common: T }>> = [];
-                                    
-                                        // Per ogni processo figlio
-                                        workers.forEach(
-                                            (worker) => {
-                                                // Inserisco in ids la promise in attesa degli id
-                                                promises.push(
-                                                    new Promise<{ id: string, common: T }>(
-                                                        (resolve) => {
-                                                            // Genero un id univoco per il messaggio
-                                                            let messageId: string | undefined = undefined;
-
-                                                            while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                                                                messageId = RestApi.generateId();
-                                                            
-                                                            // Inizializzo il messaggio
-                                                            const message: ClusterMessage = {
-                                                                type: 'message',
-                                                                id: messageId!,
-                                                                event: 'GET_ALL_WEBSOCKET',
-                                                            }
-
-                                                            // Aggiungo il messaggio all'array
-                                                            this.clusterMessages.push({
-                                                                ...message,
-                                                                resolve: resolve
-                                                            });
-
-                                                            // Mando il messaggio al worker
-                                                            worker.send(JSON.stringify(message))
-                                                        }
-                                                    )
-                                                )
-                                            }
-                                        );
-
-                                        // Costruisco la risposta
-                                        const response: ClusterResponse = {
-                                            type: 'response',
-                                            id: eventInfo.id!,
-                                            data: (await Promise.all(promises)).flat()
-                                        }
-
-                                        // Mando la risposta al worker
-                                        worker.send(JSON.stringify(response));
-                                        break;
-
-                                    case 'EMIT':
-                                        // Controllo che non venga usato il nome * per non confondere l'accesso a tutti gli eventi dal client
-                                        if((Array.isArray(eventInfo.data.ids) && eventInfo.data.ids.includes('*')) || eventInfo.data.ids === '*')
-                                            throw new Error('You can\'t use the * (wildcard) as a name of event');
-
-                                        // Per ogni processo figlio
-                                        workers.forEach(
-                                            (worker) => {
-                                                // Mando il messaggio al worker
-                                                worker.send(
-                                                    JSON.stringify({
-                                                        type: 'message',
-                                                        event: 'EMIT',
-                                                        data: eventInfo.data
-                                                    })
-                                                )
-                                            }
-                                        );
-
-                                        break;
-                                }
-                            else {
-                                // Se si tratta di una risposta, controllo se c'è un messaggio al quale rispondere
-                                for(let i=0; i<this.clusterMessages.length; i++) {
-                                    const message = this.clusterMessages[i];
-
-                                    // Se l'id coincide
-                                    if(message.id === eventInfo.id) {
-                                        // Termino la promise
-                                        message.resolve(eventInfo.data);
-
-                                        // Rimuovo il messaggio dall'array
-                                        this.clusterMessages.splice(i, 1);
-
-                                        // Esco dal ciclo
-                                        break;
-                                    }
-                                }
-                            }
+                        (message: string) => {
+                            this.handleClusterMessage(message, worker);
                         }
-                    );
+                    )
                 }
                 
                 return;
             } else {
                 process.on('message',
                     async (message: string) => {
-                        const eventInfo: ClusterMessage | ClusterResponse = JSON.parse(message);
-
-                        if(eventInfo.type === 'message') {
-                            switch(eventInfo.event) {
-                                case 'IS_ID_AVAILABLE': 
-                                    // Ottengo l'id del nuovo websocket
-                                    const id: string = eventInfo.data!.id;
-
-                                    // Controllo se l'id è disponibile sul worker corrente
-                                    const isAvailable: boolean = !this.arrayWs.some(wsData => wsData.id === id);
-
-                                    // Creo la risposta
-                                    const response: ClusterResponse = {
-                                        type: 'response',
-                                        id: eventInfo.id!,
-                                        data: isAvailable
-                                    }
-
-                                    // Invio la risposta al processo principale
-                                    process.send!(JSON.stringify(response));
-                                    break;
-
-                                case 'GET_ALL_WEBSOCKET': {
-                                    // Creo la risposta
-                                    const response: ClusterResponse = {
-                                        type: 'response',
-                                        id: eventInfo.id!,
-                                        data: this._getWebsocket()
-                                    }
-
-                                    // Invio la risposta al processo principale
-                                    process.send!(JSON.stringify(response));
-                                    break;
-                                }
-
-                                case 'EMIT':
-                                    this._emit(eventInfo.data.ids, eventInfo.data.event, eventInfo.data.data);
-                                    break;
-                            }
-                        } else {
-                             // Per ogni messaggio
-                             for(let i=0; i<this.clusterMessages.length; i++) {
-                                const message = this.clusterMessages[i];
-
-                                // Se l'id coincide
-                                if(message.id === eventInfo.id) {
-                                    // Termino la promise
-                                    message.resolve(eventInfo.data);
-
-                                    // Rimuovo il messaggio dall'array
-                                    this.clusterMessages.splice(i, 1);
-
-                                    // Esco dal ciclo
-                                    break;
-                                }
-                            }
-                        }
+                        this.handleClusterMessage(message);
                     }
                 )
             }
@@ -1254,32 +1054,35 @@ export default class RestApi<T> {
      * Ottiene un'array di websocket con i relativi dati collegati
      */
     public async getWebsocket(): Promise<Array<{ id: string, common?: T }>> {
-        if(this.options.cluster?.enabled === true)
-            return new Promise<Array<{ id: string, common: T }>>(
-                (resolve) => {
-                    // Genero un id univoco per il messaggio
-                    let messageId: string | undefined = undefined;
+        if(this.options.cluster?.enabled === true) {
+            // Inizializzo il messaggio
+            const message: ClusterMessage = {
+                type: 'message',
+                event: 'GET_ALL_WEBSOCKET'
+            }
 
-                    while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                        messageId = RestApi.generateId();
-                    
-                    // Inizializzo il messaggio
-                    const message: ClusterMessage = {
-                        type: 'message',
-                        id: messageId!,
-                        event: 'GET_ALL_WEBSOCKET'
+            if(cluster.isPrimary)
+                return (await this.handleClusterMessage(JSON.stringify(message)))!.data;
+            else
+                return new Promise<Array<{ id: string, common: T }>>(
+                    (resolve) => {
+                        // Genero un id univoco per il messaggio
+                        let messageId: string | undefined = undefined;
+
+                        while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
+                            messageId = RestApi.generateId();
+                        
+                        // Aggiungo il messaggio all'array
+                        this.clusterMessages.push({
+                            ...message,
+                            resolve: resolve
+                        });
+
+                        // Mando il messaggio al processo principale
+                        process.send!(JSON.stringify(message));
                     }
-
-                    // Aggiungo il messaggio all'array
-                    this.clusterMessages.push({
-                        ...message,
-                        resolve: resolve
-                    });
-
-                    // Mando il messaggio al processo principale
-                    process.send!(JSON.stringify(message));
-                }
-            );
+                );
+        }
 
         return this._getWebsocket();
     }
@@ -1295,6 +1098,7 @@ export default class RestApi<T> {
         )
     }
 
+
     /**
      * Emette un evento per uno o più websocket
      * @param id L'id o gli ids a cui emettere l'evento. Se è specificato "breadcast", viene mandato a tutti i websocket
@@ -1302,19 +1106,22 @@ export default class RestApi<T> {
      * @param data I dati relativi all'evento
      */
     public async emit(id: string | string[] | 'broadcast', event: string, data: any) {
-        if(this.options.cluster?.enabled === true)
-            process.send!(
-                JSON.stringify({
-                    type: 'message',
-                    event: 'EMIT',
-                    data: {
-                        ids: id,
-                        event: event,
-                        data: data
-                    }
-                })
-            )
-        else
+        if(this.options.cluster?.enabled === true) {
+            const message = JSON.stringify({
+                type: 'message',
+                event: 'EMIT',
+                data: {
+                    ids: id,
+                    event: event,
+                    data: data
+                }
+            });
+
+            if(cluster.isPrimary)
+                this.handleClusterMessage(message);    
+            else
+                process.send!(message);
+        } else
             this._emit(id, event, data);
     }
 
@@ -1330,6 +1137,210 @@ export default class RestApi<T> {
 
 
 
+    /**
+     * Gestisce i messaggi in arrivo dal cluster e ne restituisce una risposta, se prevista dal protocollo.
+     * @param message La stringa del messaggio appena arrivata
+     * @param worker Se il messaggio proviene da un processo figlio, la sua istanza per restituire una risposta
+     * @returns La risposta del messaggio o void se non è prevista
+     */
+    protected async handleClusterMessage(message: string, worker?: Worker): Promise<ClusterResponse | void> {
+        const eventInfo: ClusterMessage | ClusterResponse = JSON.parse(message);
+
+        // Se si tratta di un messaggio, rispondo opportunamente al tipo
+        if(eventInfo.type === 'message')
+            if(cluster.isPrimary) {
+                switch(eventInfo.event) {
+                    case 'IS_ID_AVAILABLE': {
+                        const promises: Array<Promise<boolean>> = [];
+                        const id: string = eventInfo.data!.id;
+    
+                        // Per ogni processo figlio
+                        this.workers.forEach(
+                            (worker) => {
+                                // Inserisco in ids la promise in attesa degli id
+                                promises.push(
+                                    new Promise<boolean>(
+                                        (resolve) => {
+                                            // Genero un id univoco per il messaggio
+                                            let messageId: string | undefined = undefined;
+    
+                                            while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
+                                                messageId = RestApi.generateId();
+                                            
+                                            // Inizializzo il messaggio
+                                            const message: ClusterMessage = {
+                                                type: 'message',
+                                                id: messageId!,
+                                                event: 'IS_ID_AVAILABLE',
+                                                data: { id: id }
+                                            }
+    
+                                            // Aggiungo il messaggio all'array
+                                            this.clusterMessages.push({
+                                                ...message,
+                                                resolve: resolve
+                                            });
+    
+                                            // Mando il messaggio al worker
+                                            worker.send(JSON.stringify(message))
+                                        }
+                                    )
+                                )
+                            }
+                        );
+    
+                        // Controllo che tutti abbiano dato l'ok
+                        const isAvailable = (await Promise.all(promises)).every(available => available);
+    
+                        // Costruisco la risposta
+                        const response: ClusterResponse = {
+                            type: 'response',
+                            id: eventInfo.id,
+                            data: isAvailable
+                        }
+    
+                        // Mando la risposta al worker
+                        if(worker != undefined)
+                            worker.send(JSON.stringify(response));
+
+                        // Restituisco la risposta
+                        return response;
+                    }
+    
+                    case 'GET_ALL_WEBSOCKET':
+                        const promises: Array<Promise<{ id: string, common: T }>> = [];
+                    
+                        // Per ogni processo figlio
+                        this.workers.forEach(
+                            (worker) => {
+                                // Inserisco in ids la promise in attesa degli id
+                                promises.push(
+                                    new Promise<{ id: string, common: T }>(
+                                        (resolve) => {
+                                            // Genero un id univoco per il messaggio
+                                            let messageId: string | undefined = undefined;
+    
+                                            while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
+                                                messageId = RestApi.generateId();
+                                            
+                                            // Inizializzo il messaggio
+                                            const message: ClusterMessage = {
+                                                type: 'message',
+                                                id: messageId!,
+                                                event: 'GET_ALL_WEBSOCKET',
+                                            }
+    
+                                            // Aggiungo il messaggio all'array
+                                            this.clusterMessages.push({
+                                                ...message,
+                                                resolve: resolve
+                                            });
+    
+                                            // Mando il messaggio al worker
+                                            worker.send(JSON.stringify(message))
+                                        }
+                                    )
+                                )
+                            }
+                        );
+    
+                        // Costruisco la risposta
+                        const response: ClusterResponse = {
+                            type: 'response',
+                            id: eventInfo.id,
+                            data: (await Promise.all(promises)).flat()
+                        }
+    
+                        // Mando la risposta al worker
+                        if(worker != undefined)
+                            worker.send(JSON.stringify(response));
+
+                        // Restituisco la risposta
+                        return response;
+    
+                    case 'EMIT':
+                        // Controllo che non venga usato il nome * per non confondere l'accesso a tutti gli eventi dal client
+                        if((Array.isArray(eventInfo.data.ids) && eventInfo.data.ids.includes('*')) || eventInfo.data.ids === '*')
+                            throw new Error('You can\'t use the * (wildcard) as a name of event');
+    
+                        // Per ogni processo figlio
+                        this.workers.forEach(
+                            (worker) => {
+                                // Mando il messaggio al worker
+                                worker.send(
+                                    JSON.stringify({
+                                        type: 'message',
+                                        event: 'EMIT',
+                                        data: eventInfo.data
+                                    })
+                                )
+                            }
+                        );
+    
+                        break;
+                }
+            } else {
+                switch(eventInfo.event) {
+                    case 'IS_ID_AVAILABLE': 
+                        // Ottengo l'id del nuovo websocket
+                        const id: string = eventInfo.data!.id;
+
+                        // Controllo se l'id è disponibile sul worker corrente
+                        const isAvailable: boolean = !this.arrayWs.some(wsData => wsData.id === id);
+
+                        // Creo la risposta
+                        const response: ClusterResponse = {
+                            type: 'response',
+                            id: eventInfo.id,
+                            data: isAvailable
+                        }
+
+                        // Invio la risposta al processo principale
+                        process.send!(JSON.stringify(response));
+                        break;
+
+                    case 'GET_ALL_WEBSOCKET': {
+                        // Creo la risposta
+                        const response: ClusterResponse = {
+                            type: 'response',
+                            id: eventInfo.id,
+                            data: this._getWebsocket()
+                        }
+
+                        // Invio la risposta al processo principale
+                        process.send!(JSON.stringify(response));
+                        break;
+                    }
+
+                    case 'EMIT':
+                        this._emit(eventInfo.data.ids, eventInfo.data.event, eventInfo.data.data);
+                        break;
+                }
+            }
+        else {
+            // Se si tratta di una risposta, controllo se c'è un messaggio al quale rispondere
+            for(let i=0; i<this.clusterMessages.length; i++) {
+                const message = this.clusterMessages[i];
+
+                // Se l'id coincide
+                if(message.id === eventInfo.id) {
+                    // Termino la promise
+                    message.resolve(eventInfo.data);
+
+                    // Rimuovo il messaggio dall'array
+                    this.clusterMessages.splice(i, 1);
+
+                    // Esco dal ciclo
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * Genera un id identificativo per i websocket o i messaggi cluster
+     * @returns Una stringa generata casualmente
+     */
     protected static generateId(): string {
         const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
         let id = '';
