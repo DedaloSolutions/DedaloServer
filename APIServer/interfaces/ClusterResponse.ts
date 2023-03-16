@@ -1,5 +1,3 @@
-export default interface ClusterResponse {
-    type: 'response',
-    id?: string,
-    data?: any
-}
+export type ClusterResponse<T> = { type: 'response', id: string } & (
+    { data: boolean } |
+    { data: Array<{ id: string, common?: T }> })

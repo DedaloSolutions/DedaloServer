@@ -15,8 +15,8 @@ import Controller from './Controller';
 import RestException from './RestException';
 
 import Argument from '../interfaces/Argument';
-import ClusterMessage from '../interfaces/ClusterMessage';
-import ClusterResponse from '../interfaces/ClusterResponse';
+import { ClusterMessage } from '../interfaces/ClusterMessage';
+import { ClusterResponse } from '../interfaces/ClusterResponse';
 import ConstructorRestOptions from '../interfaces/ConstructorRestOptions';
 import EndpointData from '../interfaces/EndpointData';
 import FunctionData from '../interfaces/FunctionData';
@@ -219,7 +219,7 @@ export default class RestApi<T> {
 
                     // Associo l'handler
                     worker.on('message',
-                        (message: ClusterMessage | ClusterResponse) => {
+                        (message: ClusterMessage | ClusterResponse<T>) => {
                             this.handleClusterMessage(message, worker);
                         }
                     )
@@ -228,7 +228,7 @@ export default class RestApi<T> {
                 return;
             } else {
                 process.on('message',
-                    async (message: ClusterMessage | ClusterResponse) => {
+                    async (message: ClusterMessage | ClusterResponse<T>) => {
                         this.handleClusterMessage(message);
                     }
                 )
@@ -1063,7 +1063,7 @@ export default class RestApi<T> {
             }
 
             if(cluster.isPrimary)
-                return (await this.handleClusterMessage(message))!.data;
+                return <any> (await this.handleClusterMessage(message))!.data;
             else
                 return new Promise<Array<{ id: string, common: T }>>(
                     (resolve) => {
@@ -1144,7 +1144,7 @@ export default class RestApi<T> {
      * @param worker Se il messaggio proviene da un processo figlio, la sua istanza per restituire una risposta
      * @returns La risposta del messaggio o void se non è prevista
      */
-    protected async handleClusterMessage(message: ClusterMessage | ClusterResponse, worker?: Worker): Promise<ClusterResponse | void> {
+    protected async handleClusterMessage(message: ClusterMessage | ClusterResponse<T>, worker?: Worker): Promise<ClusterResponse<T> | void> {
         // Se si tratta di un messaggio, rispondo opportunamente al tipo
         if(message.type === 'message')
             if(cluster.isPrimary) {
@@ -1192,7 +1192,7 @@ export default class RestApi<T> {
                         const isAvailable = (await Promise.all(promises)).every(available => available);
     
                         // Costruisco la risposta
-                        const response: ClusterResponse = {
+                        const response: ClusterResponse<T> = {
                             type: 'response',
                             id: message.id,
                             data: isAvailable
@@ -1225,8 +1225,8 @@ export default class RestApi<T> {
                                             // Inizializzo il messaggio
                                             const message: ClusterMessage = {
                                                 type: 'message',
-                                                id: messageId!,
                                                 event: 'GET_ALL_WEBSOCKET',
+                                                id: messageId!
                                             }
     
                                             // Aggiungo il messaggio all'array
@@ -1244,9 +1244,9 @@ export default class RestApi<T> {
                         );
     
                         // Costruisco la risposta
-                        const response: ClusterResponse = {
+                        const response: ClusterResponse<T> = {
                             type: 'response',
-                            id: message.id,
+                            id: message.id!,
                             data: (await Promise.all(promises)).flat()
                         }
     
@@ -1286,7 +1286,7 @@ export default class RestApi<T> {
                         const isAvailable: boolean = !this.arrayWs.some(wsData => wsData.id === id);
 
                         // Creo la risposta
-                        const response: ClusterResponse = {
+                        const response: ClusterResponse<T> = {
                             type: 'response',
                             id: message.id,
                             data: isAvailable
@@ -1298,10 +1298,10 @@ export default class RestApi<T> {
 
                     case 'GET_ALL_WEBSOCKET': {
                         // Creo la risposta
-                        const response: ClusterResponse = {
+                        const response: ClusterResponse<T> = {
                             type: 'response',
-                            id: message.id,
-                            data: this._getWebsocket()
+                            id: message.id!,
+                            data: await this._getWebsocket()
                         }
 
                         // Invio la risposta al processo principale

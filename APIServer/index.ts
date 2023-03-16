@@ -3,8 +3,8 @@ import Controller from './classes/Controller';
 import RestException from './classes/RestException';
 
 import Argument from './interfaces/Argument';
-import ClusterMessage from './interfaces/ClusterMessage';
-import ClusterResponse from './interfaces/ClusterResponse';
+import { ClusterMessage } from './interfaces/ClusterMessage';
+import { ClusterResponse } from './interfaces/ClusterResponse';
 import ConstructorRestOptions from './interfaces/ConstructorRestOptions';
 import EndpointData from './interfaces/EndpointData';
 import FunctionData from './interfaces/FunctionData';
