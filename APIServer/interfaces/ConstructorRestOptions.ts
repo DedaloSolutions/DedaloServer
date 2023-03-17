@@ -31,5 +31,6 @@ export default interface ConstructorRestOptions<T> {
         }
     },
     cluster?: ({ enabled: true, length: number | 'max' } | { enabled: false }) | boolean,
-    common?: new() => T
+    common?: new() => T,
+    log?: boolean
 }

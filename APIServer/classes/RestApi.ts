@@ -80,9 +80,33 @@ export default class RestApi<T> {
             websocket: (typeof options.websocket === 'boolean' || typeof options.websocket === 'undefined') ? { enabled: (options.websocket == undefined) ? false : options.websocket } : options.websocket,
             cors: (typeof options.cors === 'boolean' || typeof options.cors === 'undefined') ? { enabled: (options.cors == undefined) ? false : options.cors } : options.cors,
             cluster: (options.cluster === undefined || options.cluster === false) ? { enabled: false } : ((options.cluster === true) ? { enabled: true, length: 'max' } : options.cluster),
-            common: options.common
+            common: options.common,
+            log: (options.log === undefined) ? false : options.log
         }
         
+        // Se l'https è abilitato, controllo che i certificati esistano
+        if(this.options.https.enabled) {
+            // Controllo il file della chiave
+            if(!fs.existsSync(this.options.https.keyPath))
+                throw new Error('The key file for the https do not exists');
+
+            try {
+                fs.accessSync(this.options.https.keyPath, fs.constants.R_OK);
+            } catch (error) {
+                throw new Error('The key file for the https cannot be read');
+            }
+            
+            // Controllo il file della certificazione
+            if(!fs.existsSync(this.options.https.certPath))
+                throw new Error('The cert file for the https do not exists');
+
+            try {
+                fs.accessSync(this.options.https.certPath, fs.constants.R_OK);
+            } catch (error) {
+                throw new Error('The cert file for the https cannot be read');
+            }
+        }
+
         // Se le opzioni per il database sono state definite
         if(options.database != undefined) {
             // Normalizzo le opzioni per il database
@@ -132,7 +156,6 @@ export default class RestApi<T> {
             }
         }
         
-
         // Imposto l'array dei controller nell'istanza
         this.options.controllers.forEach(
             (controller) => {
@@ -203,29 +226,53 @@ export default class RestApi<T> {
             }
         );
 
+
         // Se il cluster è abilitato
         if(this.options.cluster != undefined && this.options.cluster.enabled) {
             // Se è il processo primario
             if(cluster.isPrimary) {
-                // Creo i processi figli
-                const len: number = (this.options.cluster.length === 'max') ? cpus().length : this.options.cluster.length;
-
-                for(let i=0; i<len; i++) {
+                // Dichiaro la funzione per aggiungere un processo figlio
+                const spawnWorker = (): Worker => {
                     // Creo il processo figlio
                     const worker = cluster.fork();
                     
+                    // Loggo la creazione del nuovo processo figlio
+                    if(this.options.log)
+                        console.log('[' + worker.process.pid + '] Worker avviato!');
+
                     // Inserisco il worker nell'array
                     this.workers.push(worker);
 
-                    // Associo l'handler
+                    // Associo l'handler per gestire i messaggi
                     worker.on('message',
                         (message: ClusterMessage | ClusterResponse<T>) => {
                             this.handleClusterMessage(message, worker);
                         }
-                    )
+                    );
+
+                    // Associo l'handler per l'uscita del processo
+                    worker.on('exit',
+                        (code: number) => {
+                            // Rimuovo il worker corrente
+                            this.workers.splice(this.workers.findIndex((_worker) => _worker.id === worker.id), 1);
+
+                            // Loggo la distruzione del processo
+                            if(this.options.log)
+                                console.log('[' + worker.process.pid + '] Worker terminato con codice ' + code + '');
+                        
+                            // Creo un nuovo worker
+                            spawnWorker();
+                        }
+                    );
+
+                    return worker;
                 }
-                
-                return;
+
+                // Creo i processi figli
+                const len: number = (this.options.cluster.length === 'max') ? cpus().length : this.options.cluster.length;
+
+                for(let i=0; i<len; i++)
+                    spawnWorker();
             } else {
                 process.on('message',
                     async (message: ClusterMessage | ClusterResponse<T>) => {
@@ -235,32 +282,49 @@ export default class RestApi<T> {
             }
         }
 
+
         // Inizializzo i server necessari: HTTP
         let httpServer: http.Server | undefined = undefined;
         if(this.options.http.enabled) {
-            httpServer = http.createServer(
-                async (request, response) => {
-                    this.handleHTTP(request, response);
-                }
-            );
+            const port: number = this.options.http.port == undefined ? 80 : this.options.http.port;
 
-            httpServer.listen(this.options.http.port == undefined ? 80 : this.options.http.port);
+            // Stampo un messaggio informativo
+            if(this.options.log && cluster.isPrimary)
+                console.log('[' + process.pid + '] Server HTTP avviato sulla porta ' + port);
+
+            if(cluster.isWorker) {
+                httpServer = http.createServer(
+                    async (request, response) => {
+                        this.handleHTTP(request, response);
+                    }
+                );
+
+                httpServer.listen(port);
+            }
         }
 
         // HTTPS
         let httpsServer: https.Server | undefined = undefined;
         if(this.options.https.enabled) {
-            httpsServer = https.createServer(
-                {
-                    key: fs.readFileSync(this.options.https.keyPath),
-                    cert: fs.readFileSync(this.options.https.certPath)
-                },
-                async (request, response) => {
-                    this.handleHTTP(request, response);
-                }
-            );
+            const port: number = this.options.https.port == undefined ? 443 : this.options.https.port;
 
-            httpsServer.listen(this.options.https.port == undefined ? 443 : this.options.https.port);
+            // Stampo un messaggio informativo
+            if(this.options.log && cluster.isPrimary)
+                console.log('[' + process.pid + '] Server HTTPS avviato sulla porta ' + port);
+
+            if(cluster.isWorker) {
+                httpsServer = https.createServer(
+                    {
+                        key: fs.readFileSync(this.options.https.keyPath),
+                        cert: fs.readFileSync(this.options.https.certPath)
+                    },
+                    async (request, response) => {
+                        this.handleHTTP(request, response);
+                    }
+                );
+
+                httpsServer.listen(this.options.https.port == undefined ? 443 : this.options.https.port);
+            }
         }
 
         // WebSocket
@@ -313,6 +377,10 @@ export default class RestApi<T> {
                 // Aggiungo le informazioni relative al websocket nell'array
                 this.arrayWs.push(wsData);
     
+                // Loggo la connessione del websocket
+                if(this.options.log)
+                    console.log('[' + process.pid + '] Nuovo websocket connesso con id ' + wsData.id);
+    
                 // Aggiungo l'evento per la ricezione dei messaggi
                 ws.on('message',
                     (data) => {
@@ -328,14 +396,24 @@ export default class RestApi<T> {
                 );
             }
     
-            if(httpServer != undefined && this.options.websocket.onHttp !== false) {
-                let server = new WebSocketServer({ server: httpServer });
-                server.on('connection', initWebsocket);
+            if(this.options.websocket.onHttp !== false) {
+                if(this.options.log && cluster.isPrimary) 
+                    console.log('[' + process.pid + '] Server WS avviato');
+                
+                if(httpServer != undefined && cluster.isWorker) {
+                    let server = new WebSocketServer({ server: httpServer });
+                    server.on('connection', initWebsocket);
+                }
             }
     
-            if(httpsServer != undefined && this.options.websocket.onHttps !== false) {
-                let server = new WebSocketServer({ server: httpsServer });
-                server.on('connection', initWebsocket);
+            if(this.options.websocket.onHttps !== false) {
+                if(this.options.log && cluster.isPrimary) 
+                    console.log('[' + process.pid + '] Server WSS avviato');
+
+                if(httpsServer != undefined && cluster.isWorker) {
+                    let server = new WebSocketServer({ server: httpsServer });
+                    server.on('connection', initWebsocket);
+                }
             }
         }
     }
@@ -444,6 +522,10 @@ export default class RestApi<T> {
             }
 
             if(request.method === 'OPTIONS') {
+                // Loggo la richiesta
+                if(this.options.log)
+                    console.log('[' + process.pid + '] Richiesta OPTIONS all\'url "' + url + '"');
+
                 // Inserisco l'header con il codice 204 No Content e termino la richiesta
                 response.writeHead(204);
                 response.end();
@@ -505,6 +587,9 @@ export default class RestApi<T> {
                     return false;
                 }
 
+                // Loggo la richiesta
+                if(this.options.log)
+                    console.log('[' + process.pid + '] Richiesta HTTP ' + request.method + ' all\'url "' + url + '"');
 
                 // Richiamo l'endpoint
                 let requestResult = await this.call(request.method, url, body, undefined, undefined, getCookie, setCookie);
@@ -554,6 +639,10 @@ export default class RestApi<T> {
         message.url = message.url.endsWith('/') ? message.url : message.url + '/'; // Inserisco lo slash alla fine
         message.url = (message.url === '/') ? '' : message.url;
         
+        // Loggo la richiesta
+        if(this.options.log)
+            console.log('[' + process.pid + '] Richiesta Websocket ' + message.method + ' all\'url "' + message.url + '"');
+
         let response = {
             id: message.id, 
             ...(

@@ -33,5 +33,6 @@ export default interface RestOptions<T> {
     },
     cluster?: { enabled: true, length: number | 'max' } |
               { enabled: false },
-    common?: new () => T
+    common?: new () => T,
+    log: boolean
 }

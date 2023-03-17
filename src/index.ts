@@ -12,12 +12,11 @@ const api = new RestApi({
     http: true,
     websocket: true,
     common: Common,
-    cluster: true
+    cluster: true,
+    log: true
 });
 
-// Stampo un messaggio informativo
-if(cluster.isPrimary)
-    console.log('[' + process.pid + '] Server avviato!');
+
 
 // All'evento di chiusura, decostruisco le API e termino il processo
 ['SIGINT', 'SIGTERM', 'SIGQUIT'].forEach(
