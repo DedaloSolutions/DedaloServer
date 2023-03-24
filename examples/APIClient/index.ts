@@ -1,11 +1,11 @@
-import { CustomApiClient } from "./src/CustomApiClient"
+import { CustomApiClient } from "./src/AxiosClient"
 import { RestException } from "./src/classes/RestException";
 
 (
     async () => {
         // Creo l'apiClient
         //const apiClient = new CustomApiClient(true, 'certificazione.ikinova.it/api', '/', 'json');
-        const apiClient = new CustomApiClient(false, 'localhost', '/', 'json');
+        const apiClient = new CustomApiClient({ useSecureConnection: false, domain: 'localhost' });
         
         apiClient.on('echoEvent',
             (data, event) => {

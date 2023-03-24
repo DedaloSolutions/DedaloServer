@@ -3,14 +3,15 @@ import { RestException } from './RestException';
 import { WebsocketData } from '../interfaces/WebsocketData';
 import { WebsocketResponse } from '../interfaces/WebsocketResponse';
 import { WebsocketError } from '../interfaces/WebsocketError';
+import { ApiClientOptions } from '../interfaces/ApiClientOptions';
 
 
 export abstract class ApiClient {
   protected readonly useSecureConnection: boolean;                           // Indica se usare una connessione sicura (https, wss) o meno (http, ws)
   protected readonly domain: string;                                         // Indica il dominio da utilizzare per la connessione
   protected readonly prefixApi: string;                                      // Indica il prefisso da aggiungere alle richieste API
-  private readonly contentType: 'json' | 'bson';                             // Indica che tipo di protocollo seguire; dev'essere coerente con le API
-  
+  protected readonly contentType: 'json' | 'bson';                           // Indica che tipo di protocollo seguire; dev'essere coerente con le API
+
   private readonly log: boolean = true;                                      // Indica se stampare dei messaggi informativi a console
   private readonly reconnectTimeout: number = 5;                             // Indica il numero di secondi da attendere prima di tentare una nuova connessione,
   private readonly trashMessageTimeout: number = 10000;                      // Indica il numero di ms da attendere prima di sollevare un'eccezione timeout
@@ -23,16 +24,17 @@ export abstract class ApiClient {
 
   /**
    * Costruttore della classe ApiClient
+   * @param options Le opzioni per la connessione del client
    * @param useSecureConnection Indica se usare una connessione sicura (https, wss) o meno (http, ws)
    * @param domain Indica il dominio da utilizzare per la connessione
    * @param prefixApi Indica il prefisso da aggiungere alle richieste API
    * @param contentType Indica che tipo di protocollo seguire; dev'essere coerente con le API
    */
-  constructor(useSecureConnection: boolean, domain: string, prefixApi: string = '/', contentType: 'json' | 'bson' = 'json') {
-    this.useSecureConnection = useSecureConnection;
-    this.domain = domain;
-    this.prefixApi = prefixApi;
-    this.contentType = contentType;
+  constructor(options: ApiClientOptions) {
+    this.useSecureConnection = options.useSecureConnection;
+    this.domain = options.domain;
+    this.prefixApi = options.prefixApi == undefined ? '/' : options.prefixApi;
+    this.contentType = options.contentType == undefined ? 'json' : options.contentType;
   }
 
   /**

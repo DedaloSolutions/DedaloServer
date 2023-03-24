@@ -22,5 +22,5 @@ export class RestException {
     public getField(): string | undefined {
       return this.field;
     }
-  }
+}
   
