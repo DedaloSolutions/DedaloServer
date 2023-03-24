@@ -10,9 +10,9 @@ const api = new RestApi({
     controllers: [ ExampleController ],
     auth: { authController: AuthController },
     http: true,
+    cors: true,
     websocket: true,
     common: Common,
-    cluster: true,
     log: true
 });
 

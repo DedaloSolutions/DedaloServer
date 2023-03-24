@@ -58,7 +58,7 @@ export class CustomApiClient extends ApiClient {
     }
 
 
-    protected async http(method: "GET" | "POST" | "PUT" | "DELETE", url: string, body: any): Promise<any> {
+    protected async http(method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH", url: string, body: any): Promise<any> {
         try {
             // A seconda del metodo, richiamo la funzione adeguata
             switch(method) {
@@ -73,6 +73,9 @@ export class CustomApiClient extends ApiClient {
     
                 case 'DELETE':
                     return (await (axios.put(url, { body: body }))).data;
+
+                case 'PATCH':
+                    return (await (axios.patch(url, { body: body }))).data;
             }
         } catch (error) {
             // Se è un'errore Axios

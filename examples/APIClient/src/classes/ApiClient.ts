@@ -55,7 +55,7 @@ export abstract class ApiClient {
    * @param showLoading Opzionale, indica se mostrare l'overlay di caricamento o meno
    * @returns Il risultato della richiesta
    */
-  public async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: any): Promise<any> {
+  public async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, body: any): Promise<any> {
     if(!this.wsFirstAttempt) {
       this.wsFirstAttempt = true;
       await this.connectWebsocket((this.useSecureConnection ? 'wss' : 'ws') + '://' + this.domain);
@@ -370,7 +370,7 @@ export abstract class ApiClient {
    * @param url L'url al quale eseguire la chiamata HTTP
    * @param body Il body da allegare alla chiamata HTTP
    */
-  protected abstract http(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: any): Promise<any>;
+  protected abstract http(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, body: any): Promise<any>;
 
 
   /**

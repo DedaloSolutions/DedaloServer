@@ -65,14 +65,14 @@ export class CustomApiClient extends ApiClient {
     }
 
 
-    protected async http(method: "GET" | "POST" | "PUT" | "DELETE", url: string, body: any): Promise<any> {
+    protected async http(method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH", url: string, body: any): Promise<any> {
         try {
             // A seconda del metodo, richiamo la funzione adeguata
             return new Promise(
                 (resolve, reject) => {
                     switch(method) {
                         case 'GET':
-                          this.httpClient.get(url, { params: body, responseType: <any> (this.contentType === 'bson' ? 'arraybuffer' : 'text'), headers: { 'Content-Type': (this.contentType === 'bson' ? 'application/bson' : 'application/json') }}).subscribe({
+                          this.httpClient.get(url, { params: body, responseType: <any> (this.contentType === 'bson' ? 'arraybuffer' : 'json'), headers: { 'Content-Type': (this.contentType === 'bson' ? 'application/bson' : 'application/json') }}).subscribe({
                             next(value: Object) {
                               resolve(value);
                             },
@@ -83,7 +83,7 @@ export class CustomApiClient extends ApiClient {
                           break;
               
                         case 'POST':
-                          this.httpClient.post(url, body, { responseType: <any> (this.contentType === 'bson' ? 'arraybuffer' : 'text'), headers: { 'Content-Type': (this.contentType === 'bson' ? 'application/bson' : 'application/json') }}).subscribe({
+                          this.httpClient.post(url, body, { responseType: <any> (this.contentType === 'bson' ? 'arraybuffer' : 'json'), headers: { 'Content-Type': (this.contentType === 'bson' ? 'application/bson' : 'application/json') }}).subscribe({
                             next(value: Object) {
                               resolve(value);
                             },
@@ -94,7 +94,7 @@ export class CustomApiClient extends ApiClient {
                           break;
               
                         case 'PUT':
-                          this.httpClient.put(url, body, { responseType: <any> (this.contentType === 'bson' ? 'arraybuffer' : 'text'), headers: { 'Content-Type': (this.contentType === 'bson' ? 'application/bson' : 'application/json') }}).subscribe({
+                          this.httpClient.put(url, body, { responseType: <any> (this.contentType === 'bson' ? 'arraybuffer' : 'json'), headers: { 'Content-Type': (this.contentType === 'bson' ? 'application/bson' : 'application/json') }}).subscribe({
                             next(value: Object) {
                               resolve(value);
                             },
@@ -105,7 +105,18 @@ export class CustomApiClient extends ApiClient {
                           break;
               
                         case 'DELETE':
-                          this.httpClient.delete(url, { body: body, responseType: <any> (this.contentType === 'bson' ? 'arraybuffer' : 'text'), headers: { 'Content-Type': (this.contentType === 'bson' ? 'application/bson' : 'application/json') }}).subscribe({
+                          this.httpClient.delete(url, { body: body, responseType: <any> (this.contentType === 'bson' ? 'arraybuffer' : 'json'), headers: { 'Content-Type': (this.contentType === 'bson' ? 'application/bson' : 'application/json') }}).subscribe({
+                            next(value: Object) {
+                              resolve(value);
+                            },
+                            error(err) {
+                              reject(err.error);
+                            },
+                          });
+                          break;
+
+                        case 'PATCH':
+                          this.httpClient.patch(url, { body: body, responseType: <any> (this.contentType === 'bson' ? 'arraybuffer' : 'json'), headers: { 'Content-Type': (this.contentType === 'bson' ? 'application/bson' : 'application/json') }}).subscribe({
                             next(value: Object) {
                               resolve(value);
                             },

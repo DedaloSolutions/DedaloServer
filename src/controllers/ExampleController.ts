@@ -1,15 +1,17 @@
-import { Controller, Url, Get } from "../../APIServer";
+import { Controller, Url, Patch, Get } from "../../APIServer";
 import { Common } from '../common';
 
 @Url('/')
 export class ExampleController extends Controller<Common> {
     
     @Get('/')
-    public async index(name: string) {
-        if(this.websocketId != undefined)
-            this.api.emit(this.websocketId, 'echoEvent', { name: name });
-        
-        return 'Hello world, ' + name;
+    public async index() {
+        return 'Hello world, Get';
+    }
+
+    @Patch('/')
+    public async patch() {
+        return 'Hello world, Patch';
     }
 
 }

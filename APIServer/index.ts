@@ -17,6 +17,7 @@ import Get from './decorators/Endpoint/Get';
 import Post from './decorators/Endpoint/Post';
 import Put from './decorators/Endpoint/Put';
 import Delete from './decorators/Endpoint/Delete';
+import Patch from './decorators/Endpoint/Patch';
 
 import AuthCheck from './decorators/Auth/AuthCheck';
 import NoAuthCheck from './decorators/Auth/NoAuthCheck';
@@ -26,5 +27,5 @@ import NoAuthCheck from './decorators/Auth/NoAuthCheck';
 export { RestApi, Controller, RestException }
 export { Argument, ClusterMessage, ClusterResponse, ConstructorRestOptions, EndpointData, FunctionData, WebsocketData, WebsocketMessage }
 export { Url }
-export { Get, Post, Put, Delete }
+export { Get, Post, Put, Delete, Patch }
 export { AuthCheck, NoAuthCheck }

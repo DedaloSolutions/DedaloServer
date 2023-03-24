@@ -292,7 +292,7 @@ export default class RestApi<T> {
             if(this.options.log && cluster.isPrimary)
                 console.log('[' + process.pid + '] Server HTTP avviato sulla porta ' + port);
 
-            if(cluster.isWorker) {
+            if(!this.options.cluster?.enabled || (this.options.cluster?.enabled && cluster.isWorker)) {
                 httpServer = http.createServer(
                     async (request, response) => {
                         this.handleHTTP(request, response);
@@ -312,7 +312,7 @@ export default class RestApi<T> {
             if(this.options.log && cluster.isPrimary)
                 console.log('[' + process.pid + '] Server HTTPS avviato sulla porta ' + port);
 
-            if(cluster.isWorker) {
+            if(!this.options.cluster?.enabled || (this.options.cluster?.enabled && cluster.isWorker)) {
                 httpsServer = https.createServer(
                     {
                         key: fs.readFileSync(this.options.https.keyPath),
@@ -400,7 +400,7 @@ export default class RestApi<T> {
                 if(this.options.log && cluster.isPrimary) 
                     console.log('[' + process.pid + '] Server WS avviato');
                 
-                if(httpServer != undefined && cluster.isWorker) {
+                if(httpServer != undefined && (!this.options.cluster?.enabled || (this.options.cluster?.enabled && cluster.isWorker))) {
                     let server = new WebSocketServer({ server: httpServer });
                     server.on('connection', initWebsocket);
                 }
@@ -410,7 +410,7 @@ export default class RestApi<T> {
                 if(this.options.log && cluster.isPrimary) 
                     console.log('[' + process.pid + '] Server WSS avviato');
 
-                if(httpsServer != undefined && cluster.isWorker) {
+                if(httpsServer != undefined && (!this.options.cluster?.enabled || (this.options.cluster?.enabled && cluster.isWorker))) {
                     let server = new WebSocketServer({ server: httpsServer });
                     server.on('connection', initWebsocket);
                 }
@@ -491,13 +491,16 @@ export default class RestApi<T> {
                 // Se si tratta di una richiesta OPTIONS, è una richiesta pre-flight
                 if(request.method === 'OPTIONS') {
                     // Ottengo tutti i metodi per l'url richiesto e inserisco il relativo header
-                    response.setHeader('Access-Control-Allow-Method',
-                        Object.keys(this.urlMap).filter(
+                    const allowedMethods = [
+                        'OPTIONS',
+                        ...Object.keys(this.urlMap).filter(
                             (method: string) => {
-                                return url && url in this.urlMap[method];
+                                return url! in this.urlMap[method];
                             }
-                        ).join(', ')
-                    );
+                        )
+                    ].join(', ');
+
+                    response.setHeader('Access-Control-Allow-Method', allowedMethods);
 
                     // Se ci sono degli headers che vengono richiesti
                     if(request.headers['access-control-request-headers'] != undefined) {
@@ -536,7 +539,7 @@ export default class RestApi<T> {
 
 
             // Se il metodo è uno gestito dagli endpoint
-            if(request.method == 'GET' || request.method == 'POST' || request.method == 'PUT' || request.method == 'DELETE') {
+            if(request.method == 'GET' || request.method == 'POST' || request.method == 'PUT' || request.method == 'DELETE' || request.method == 'PATCH') {
                 // Estrapolo i cookie
                 let cookie = {};
 
@@ -681,7 +684,7 @@ export default class RestApi<T> {
      * @param setCookie La funzione da utilizzare per impostare un cookie. Disponibile solo per le richieste HTTP.
      * @returns Un oggetto formattato con le funzioni formatResult e formatError
      */
-    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, body: { [key: string]: any } = {}, common: T | undefined = (this.options.common == undefined) ? undefined : new this.options.common(), websocketId?: string, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
+    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, body: { [key: string]: any } = {}, common: T | undefined = (this.options.common == undefined) ? undefined : new this.options.common(), websocketId?: string, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
         // Dichiaro la connessione all'esterno del try-catch per la chiusura
         let connection: undefined | mysql.Connection = undefined;
 
