@@ -3,7 +3,7 @@ import { WebSocket } from 'ws';
 import { ApiClient, unknownError } from "./classes/ApiClient"
 import { RestException } from "./classes/RestException";
 
-export class CustomApiClient extends ApiClient {
+export class AxiosClient extends ApiClient {
     protected websocket?: WebSocket;
 
     protected async connectWebsocket(url: string): Promise<boolean> {

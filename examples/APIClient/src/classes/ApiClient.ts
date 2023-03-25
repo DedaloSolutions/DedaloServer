@@ -35,6 +35,7 @@ export abstract class ApiClient {
     this.domain = options.domain;
     this.prefixApi = options.prefixApi == undefined ? '/' : options.prefixApi;
     this.contentType = options.contentType == undefined ? 'json' : options.contentType;
+    this.wsFirstAttempt = options.useWebsocket == undefined ? false : !options.useWebsocket
   }
 
   /**

@@ -1,11 +1,11 @@
-import { CustomApiClient } from "./src/AxiosClient"
+import { AxiosClient } from "./src/AxiosClient"
 import { RestException } from "./src/classes/RestException";
 
 (
     async () => {
         // Creo l'apiClient
         //const apiClient = new CustomApiClient(true, 'certificazione.ikinova.it/api', '/', 'json');
-        const apiClient = new CustomApiClient({ useSecureConnection: false, domain: 'localhost' });
+        const apiClient = new AxiosClient({ useSecureConnection: false, domain: 'localhost', useWebsocket: false });
         
         apiClient.on('echoEvent',
             (data, event) => {
@@ -19,7 +19,7 @@ import { RestException } from "./src/classes/RestException";
 
         // Faccio una richiesta all'endpoint d'esempio
         try {
-            const result = await apiClient.call('GET', '/', { name: 'David' });
+            const result = await apiClient.call('PATCH', '/', { name: 'David' });
 
             // Se la richiesta va a buon fine, stampo il risultato in JSON
             console.log('Risultato: ' + JSON.stringify(result));
