@@ -5,8 +5,9 @@ import RestException from './classes/RestException';
 import Argument from './interfaces/Argument';
 import { ClusterMessage } from './interfaces/ClusterMessage';
 import { ClusterResponse } from './interfaces/ClusterResponse';
-import ConstructorRestOptions from './interfaces/ConstructorRestOptions';
+import RestOptions from './interfaces/RestOptions';
 import EndpointData from './interfaces/EndpointData';
+import Formatters from './interfaces/Formatter';
 import FunctionData from './interfaces/FunctionData';
 import WebsocketData from './interfaces/WebsocketData';
 import WebsocketMessage from './interfaces/WebsocketMessage';
@@ -25,7 +26,7 @@ import NoAuthCheck from './decorators/Auth/NoAuthCheck';
 
 
 export { RestApi, Controller, RestException }
-export { Argument, ClusterMessage, ClusterResponse, ConstructorRestOptions, EndpointData, FunctionData, WebsocketData, WebsocketMessage }
+export { Argument, ClusterMessage, ClusterResponse, RestOptions as ConstructorRestOptions, EndpointData, FunctionData, WebsocketData, WebsocketMessage }
 export { Url }
 export { Get, Post, Put, Delete, Patch }
 export { AuthCheck, NoAuthCheck }
