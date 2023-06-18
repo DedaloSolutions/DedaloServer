@@ -1,12 +1,10 @@
-import * as http from 'http'
-import * as https from 'https';
-import * as mysql from 'mysql2/promise';
-import * as ssh2 from 'ssh2';
-import * as fs from 'fs';
-import * as BSON from 'bson';
+import * as http from 'node:http'
+import * as https from 'node:https';
+import * as fs from 'node:fs';
 import * as crypto from 'node:crypto';
 import cluster, { Worker } from 'node:cluster';
-import { cpus } from 'os';
+import { cpus } from 'node:os';
+
 
 
 import { WebSocketServer, WebSocket } from 'ws';
@@ -17,39 +15,163 @@ import RestException from './RestException';
 import Argument from '../interfaces/Argument';
 import { ClusterMessage } from '../interfaces/ClusterMessage';
 import { ClusterResponse } from '../interfaces/ClusterResponse';
-import ConstructorRestOptions from '../interfaces/ConstructorRestOptions';
+import RestOptions from '../interfaces/RestOptions';
 import EndpointData from '../interfaces/EndpointData';
 import FunctionData from '../interfaces/FunctionData';
-import RestOptions from '../interfaces/RestOptions';
 import WebsocketData from '../interfaces/WebsocketData';
 import WebsocketMessage from '../interfaces/WebsocketMessage';
 
 import controllerSymbol from '../decorators/Url/Symbol';
 import endpointSymbol from '../decorators/Endpoint/Symbol';
 import authSymbol from '../decorators/Auth/Symbol';
+import Formatters from '../interfaces/Formatter';
 
 
 
 export default class RestApi<T> {
-    protected workers: Array<Worker> = [];
-    protected clusterMessages: Array<ClusterMessage & { resolve: (data: any) => void }> = [];
+    // Opzioni generiche
+    protected url: string; // L'url iniziale delle api
+    protected response: string = 'application/json'; // Il tipo di risposta da restituire 
+    protected cors: { enabled: false } | { enabled: true, domains?: Array<string>, headers?: Array<string> };
 
-    protected options: RestOptions<T>;
-    protected sshClient?: ssh2.Client;
-    protected arrayWs: Array<WebsocketData<T>> = [];   
-    protected authFns: { [key: string]: FunctionData<T> } = {};
+    // Mappa degli endpoint
     protected urlMap: {
         [key: string]: { // Method
             [key: string]: EndpointData<T> // Url: EndpointData
         }
     };
 
-    protected readonly contentType = {
-        'json': 'application/json',
-        'bson': 'application/bson'
-    }
+    // Opzioni di autorizzazione
+    protected authFns: { [key: string]: FunctionData<T> } = {}; // Funzioni di autorizzazione
+    protected authOpt: { defaultFnNames: string[], mustHaveConfirmFromAll: boolean }; // Opzioni di autorizzazione
 
+    // Opzioni Server
+    protected http: { enabled: false } | { enabled: true, port?: number };
+    protected https: { enabled: false } | { enabled: true, port?: number, keyPath: string, certPath: string };
+    protected websocket: { enabled: false } | { enabled: true, onHttp?: boolean, onHttps?: boolean };
+
+    // Cluster
+    protected clusterWorkers: Array<Worker>; // Array di processi figli, se il cluster è attivo
+    protected clusterMessages: Array<ClusterMessage & { resolve: (data: any) => void }>; // Coda per i messaggi del cluster
+    protected clusterOpt: { enabled: false } | { enabled: true, length: number | 'max' }; // Opzioni per il cluster
+
+    // Websocket
+    protected websocketClients: Array<WebsocketData<T>>; // Array di websocket connessi
     
+    // Altre Opzioni 
+    protected common?: new () => T;
+    protected log: boolean;
+
+    // Formattatori
+    protected formatters: Formatters = {
+        'application/json': {
+            fromBuffer: (value) => {
+                return JSON.parse(value.toString())
+            },
+            toBuffer: (value: any) => {
+                return Buffer.from(JSON.stringify(value));
+            }
+        },
+        'form-data': {
+            fromBuffer: (value) => {
+                // TODO
+            }
+        },
+        'x-www-form-urlencoded': {
+            fromBuffer: (value) => {
+                // Inizializzo body
+                let body: { [key: string]: any } = {};
+    
+                // Per ogni parametro, divisa da &, ottengo nome e valore
+                value.toString().split('&').forEach(
+                    (param: string) => {
+                        // Divido il parametro con "=" e ottengo il valore
+                        let splittedParam = param.split('=', 2);
+                        let value = decodeURIComponent(splittedParam[1]);
+    
+                        // Ottengo il nome
+                        let name = decodeURIComponent(splittedParam[0]);
+                                                    
+                        // Se c'è almeno un [, analizzo il contenuto del nome
+                        let squareOpenIndex = name.indexOf('[');
+    
+                        if(squareOpenIndex !== -1) {
+                            // Estrapolo il nome iniziale del parametro
+                            let firstName = name.slice(0, squareOpenIndex);
+                            name = name.slice(firstName.length);
+    
+                            // Estrapolo tutti gli altri nomi dei parametri tra [ e ]
+                            let names = [firstName];
+                            
+                            do {
+                                let currentName = name.slice(name.indexOf('[') + 1, name.indexOf(']'));
+                                name = name.slice(currentName.length + 2);
+    
+                                names.push(currentName);
+                            } while((squareOpenIndex = name.indexOf('[')) !== -1);
+    
+                            // Dichiaro l'oggetto corrente, che cambierà ad ogni ciclo
+                            let currentObj: any = body;
+                            
+                            // Elimino dall'array ogni valore che è già presente in params
+                            for(let i=0; i<names.length; i++) {
+                                // Dichiaro il nome corrente
+                                let name = names[i];
+    
+                                // Controllo se è già presente in currentObj
+                                if(name in currentObj) {
+                                    // Aggiorno il nuovo oggetto
+                                    currentObj = currentObj[name];
+                                    
+                                    // Rimuovo name da names
+                                    names.shift();
+                                } else
+                                    // Altrimenti esco dal ciclo
+                                    break;
+                            }
+                            
+                            // A partire dal primo oggetto esistente in params, creo gli altri e ne inserisco il valore
+                            names.forEach(
+                                (name, index) => {
+                                    // Se è l'ultimo indice, devo inserire il valore all'interno di currentObj
+                                    if(index === names.length - 1) {
+                                        if(Array.isArray(currentObj))
+                                            currentObj.push(value);
+                                        else
+                                            currentObj[name] = value;
+                                    } else {
+                                        // Altrimenti devo inizializzare un oggetto o array, aggiornando currentObj
+                                        currentObj[name] = (names[index + 1] === '') ? [] : {};
+                                        currentObj = currentObj[name];
+                                    }
+                                }
+                            );
+                        } else
+                            // Altrimenti inserisco direttamente la variabile
+                            body[name] = value;
+                    }
+                );
+    
+                return body;
+            }
+        },
+        /*
+        'application/bson': {
+            fromBuffer: (value) => {
+                if(Array.isArray(value))
+                    value = Buffer.concat(value);
+                
+                let tmpBody: Array<{ [key: string]: any }> = [];
+                BSON.deserializeStream(value, 0, 1, tmpBody, 0, { allowObjectSmallerThanBufferSize: true });
+                return tmpBody[0];
+            },
+            toBuffer: (value: any) => {
+                return BSON.serialize(value);
+            }
+        },
+        */
+    };
+
 
     /**
      * Costruttore della classe RestApi
@@ -58,97 +180,93 @@ export default class RestApi<T> {
      * @param authOpt Le opzioni di default per l'autenticazione
      * @param arrController I controller da inserire nelle RestApi
      */
-    constructor(options: ConstructorRestOptions<T>) {
-        // Controllo se c'è almeno un controller
-        if(options.controllers.length === 0)
-            throw new Error('There must be at least one controller');
-        
+    constructor(options: RestOptions<T>) {
         // Formatto correttamente l'url
         options.url = options.url.startsWith('/') ? options.url.slice(1) : options.url; // Rimuovo lo slash iniziale
         options.url = options.url.endsWith('/') ? options.url : options.url + '/'; // Aggiungo lo slash finale
         options.url = (options.url === '/') ? '' : options.url;
         
-        // Inizializzo le variabili della classe
+        // Opzioni generiche
+        this.url = options.url;
+        this.cors = (typeof options.cors === 'boolean' || typeof options.cors === 'undefined') ? { enabled: (options.cors == undefined) ? false : options.cors } : options.cors;
+
+        // Mappa degli endpoint
         this.urlMap = {};
-        this.options = {
-            url: options.url,
-            controllers: options.controllers,
-            response: options.response == undefined ? 'json' : options.response,
-            auth: options.auth,
-            http: (typeof options.http === 'boolean' || typeof options.http === 'undefined') ? { enabled: (options.http == undefined) ? false : options.http } : options.http,
-            https: (options.https === false || options.https == undefined) ? { enabled: false } : options.https,
-            websocket: (typeof options.websocket === 'boolean' || typeof options.websocket === 'undefined') ? { enabled: (options.websocket == undefined) ? false : options.websocket } : options.websocket,
-            cors: (typeof options.cors === 'boolean' || typeof options.cors === 'undefined') ? { enabled: (options.cors == undefined) ? false : options.cors } : options.cors,
-            cluster: (options.cluster === undefined || options.cluster === false) ? { enabled: false } : ((options.cluster === true) ? { enabled: true, length: 'max' } : options.cluster),
-            common: options.common,
-            log: (options.log === undefined) ? false : options.log
-        }
+
+        // Opzioni di autorizzazione
+        this.authFns = {};
+        this.authOpt = {
+            defaultFnNames: (options.auth?.defaultFnNames == undefined) ? [] : options.auth.defaultFnNames,
+            mustHaveConfirmFromAll: (options.auth?.mustHaveConfirmFromAll == undefined) ? true : options.auth.mustHaveConfirmFromAll
+        };
         
+        // Opzioni server
+        this.http = (typeof options.http === 'boolean' || typeof options.http === 'undefined') ? { enabled: (options.http == undefined) ? false : options.http } : options.http;
+        this.https = (options.https === false || options.https == undefined) ? { enabled: false } : options.https;
+        this.websocket = (typeof options.websocket === 'boolean') ?
+                         ((options.websocket === true) ? { enabled: true, onHttp: this.http.enabled, onHttps: this.https.enabled } : { enabled: false }) :
+                         (options.websocket == undefined) ? { enabled: false } : options.websocket;
+        
+        // Cluster
+        this.clusterWorkers = [];
+        this.clusterMessages = [];
+        this.clusterOpt = (options.cluster === undefined || options.cluster === false) ? { enabled: false } : ((options.cluster === true) ? { enabled: true, length: 'max' } : options.cluster);
+        
+        // Websocket
+        this.websocketClients = [];
+
+        // Altre Opzioni
+        this.common = options.common;
+        this.log = (options.log === undefined) ? false : options.log;
+        
+
+
         // Se l'https è abilitato, controllo che i certificati esistano
-        if(this.options.https.enabled) {
-            // Controllo il file della chiave
-            if(!fs.existsSync(this.options.https.keyPath))
+        if(this.https.enabled) {
+            // Controllo che il file della chiave esista
+            if(!fs.existsSync(this.https.keyPath))
                 throw new Error('The key file for the https do not exists');
 
+            // Di poter avere l'accesso in lettura
             try {
-                fs.accessSync(this.options.https.keyPath, fs.constants.R_OK);
+                fs.accessSync(this.https.keyPath, fs.constants.R_OK);
             } catch (error) {
                 throw new Error('The key file for the https cannot be read');
             }
+
             
-            // Controllo il file della certificazione
-            if(!fs.existsSync(this.options.https.certPath))
+            // Controllo che file della certificazione esista
+            if(!fs.existsSync(this.https.certPath))
                 throw new Error('The cert file for the https do not exists');
 
+            // Di poter avere l'accesso in lettura
             try {
-                fs.accessSync(this.options.https.certPath, fs.constants.R_OK);
+                fs.accessSync(this.https.certPath, fs.constants.R_OK);
             } catch (error) {
                 throw new Error('The cert file for the https cannot be read');
             }
         }
-
-        // Se le opzioni per il database sono state definite
-        if(options.database != undefined) {
-            // Normalizzo le opzioni per il database
-            this.options.database = {
-                host: options.database.host,
-                user: options.database.user,
-                password: options.database.password,
-                database: options.database.database,
-                connectionLimit: (options.database.connectionLimit == undefined) ? 20 : options.database.connectionLimit,
-                ssh: (options.database.ssh == undefined) ? undefined : {
-                    host: options.database.ssh.host,
-                    port: (options.database.ssh.port == undefined) ? 22 : options.database.ssh.port,
-                    username: options.database.ssh.username,
-                    password: options.database.ssh.password,
-                    privateKeyPath: options.database.ssh.privateKeyPath
-                }
-            }
-        }
-
         
-        // Carico le funzioni dell'auth controller
-        if(this.options.auth?.authController != undefined) {
-            let authFnNames: Array<string> = Object.getOwnPropertyNames(this.options.auth.authController.prototype)
-                                                .filter(
-                                                    (name) => {
-                                                        return name !== 'constructor' &&
-                                                               typeof (<any> this.options.auth!.authController.prototype)[name] === "function" && 
-                                                               !(<any> this.options.auth!.authController.prototype)[name].isStatic;
-                                                    }
-                                                );
+        // Carico le funzioni di autorizzazione
+        if(options.auth != undefined) {
+            // Ottengo tutte le funzioni all'interno della classe di autorizzazione
+            const fnNames: Array<string> = Object.getOwnPropertyNames(options.auth.authController.prototype).filter(
+                                                (name) => {
+                                                    return name !== 'constructor' &&
+                                                            typeof (<any> options.auth!.authController.prototype)[name] === "function" && 
+                                                            !(<any> options.auth!.authController.prototype)[name].isStatic;
+                                                }
+                                            );
 
-            for(let i=0; i<authFnNames.length; i++) {
-                // Carico le funzioni dell'auth controller
-                let fn: Function = (<any> this.options.auth.authController.prototype)[authFnNames[i]];
-                let args: Argument[] | undefined = this.getArgsFromFunction(this.options.auth.authController, fn);
+            // Per ogni funzione trovata
+            for(const fnName of fnNames) {
+                // Ottengo la funzione e gli argomenti che richiede
+                const fn: Function = (<any> options.auth.authController.prototype)[fnName];
+                const args: Argument[] = this.getArgsFromFunction(options.auth.authController, fn);
 
-                if(args == undefined)
-                    continue;
-                
-                // Restituisco la funzione
-                this.authFns[authFnNames[i]] = {
-                    controller: this.options.auth.authController,
+                // Inserisco la funzione all'interno dell'oggetto
+                this.authFns[fnName] = {
+                    controller: options.auth.authController,
                     function: fn,
                     arguments: args,
                     needAtLeastOneArgument: args.some((arg) => !arg.hasDefaultValue)
@@ -157,54 +275,56 @@ export default class RestApi<T> {
         }
         
         // Imposto l'array dei controller nell'istanza
-        this.options.controllers.forEach(
+        options.controllers.forEach(
             (controller) => {
-                // Formatto correttamente l'url
+                // Ottengo l'url
                 let url: string | undefined = Reflect.getMetadata(controllerSymbol, controller);
 
+                // Controllo che sia presente
                 if(url == undefined)
                     throw new Error('The controller ' + controller.name + ' doesn\'t have a url!');
 
+                // Formatto correttamente l'url
                 url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash iniziale, se presente
                 url = url.endsWith('/') ? url : url + '/'; // Aggiungo lo slash finale, se mancante
                 url = (url === '/') ? '' : url;
 
+
                 // Ottengo i nomi delle proprietà statiche del controller
                 let fnNames: Array<string> = Object.getOwnPropertyNames(controller.prototype);
-                let authFnNames: Array<string> = Object.keys(this.authFns);
-                
-                for(let i=0; i<fnNames.length; i++) {
-                    let functionName: string = fnNames[i];
 
-                    // Estraggo solo le funzioni statiche
-                    if(functionName === 'constructor' || typeof (<any> controller.prototype)[functionName] !== 'function')
+                for(const fnName of fnNames) {
+                    // Estraggo solo le funzioni non statiche
+                    if(fnName === 'constructor' || typeof (<any> controller.prototype)[fnName] !== 'function')
                         continue;
 
-                    let fn: Function = (<any> controller.prototype)[functionName];
-                    let args: Argument[] | undefined = this.getArgsFromFunction(controller, fn);
+                    // Ottengo la funzione e gli argomenti che richiede
+                    const fn: Function = (<any> controller.prototype)[fnName];
+                    const args: Argument[] | undefined = this.getArgsFromFunction(controller, fn);
 
-                    if(args == undefined)
-                        continue;
-                    
-                    let fnData: EndpointData<T> = {
+                    // Dichiaro le informazioni riguardo la funzione
+                    const fnData: EndpointData<T> = {
                         controller: controller,
                         function: fn,
                         arguments: args,
                         needAtLeastOneArgument: args.some((arg) => !arg.hasDefaultValue),
                         metadata: {
-                            endpoint: Reflect.getMetadata(endpointSymbol, controller.prototype, functionName),
-                            check: Reflect.getMetadata(authSymbol, controller.prototype, functionName)
+                            endpoint: Reflect.getMetadata(endpointSymbol, controller.prototype, fnName),
+                            check: Reflect.getMetadata(authSymbol, controller.prototype, fnName)
                         }
                     }
 
-                    // Controllo che i nomi delle funzioni d'autorizzazione siano presenti
-                    if(fnData.metadata.check != undefined && fnData.metadata.check.functions.length > 0)
-                        fnData.metadata.check.functions.forEach(
-                            (fnName) => {
-                                if(!authFnNames.includes(fnName))
-                                    throw new Error('Auth function ' + fnName + ' not found');
-                            }
-                        )
+                    // Controllo se i nomi delle funzioni d'autorizzazione sono presenti
+                    if(fnData.metadata.check != undefined && fnData.metadata.check.functions.length > 0) {
+                        // Estraggo tutti i nomi delle funzioni d'autorizzazione esistenti
+                        let authFnNames: Array<string> = Object.keys(this.authFns);
+
+                        // Per ogni funzione d'autorizzazione indicata per l'endpoint corrente
+                        for(const fnName of fnData.metadata.check.functions)
+                            // Controllo che sia presente tra le funzioni di autorizzazione
+                            if(!authFnNames.includes(fnName))
+                                throw new Error('Auth function ' + fnName + ' not found');
+                    }
     
                     // Se ha un endpoint definito
                     if(fnData.metadata.endpoint != undefined) {
@@ -219,7 +339,9 @@ export default class RestApi<T> {
                         fnUrl = (fnUrl === '/') ? '' : fnUrl;
                         
                         // Inserisco la funzione nell'urlMap
-                        this.urlMap[fnData.metadata.endpoint.method][this.options.url + url + fnUrl] = fnData;
+                        this.urlMap[fnData.metadata.endpoint.method][this.url + url + fnUrl] = fnData;
+
+                        // Elimino i metadata degli endpoint
                         delete fnData.metadata.endpoint;
                     }
                 }
@@ -228,7 +350,7 @@ export default class RestApi<T> {
 
 
         // Se il cluster è abilitato
-        if(this.options.cluster != undefined && this.options.cluster.enabled) {
+        if(this.clusterOpt != undefined && this.clusterOpt.enabled) {
             // Se è il processo primario
             if(cluster.isPrimary) {
                 // Dichiaro la funzione per aggiungere un processo figlio
@@ -237,11 +359,11 @@ export default class RestApi<T> {
                     const worker = cluster.fork();
                     
                     // Loggo la creazione del nuovo processo figlio
-                    if(this.options.log)
+                    if(this.log)
                         console.log('[' + worker.process.pid + '] Worker avviato!');
 
                     // Inserisco il worker nell'array
-                    this.workers.push(worker);
+                    this.clusterWorkers.push(worker);
 
                     // Associo l'handler per gestire i messaggi
                     worker.on('message',
@@ -254,10 +376,10 @@ export default class RestApi<T> {
                     worker.on('exit',
                         (code: number) => {
                             // Rimuovo il worker corrente
-                            this.workers.splice(this.workers.findIndex((_worker) => _worker.id === worker.id), 1);
+                            this.clusterWorkers.splice(this.clusterWorkers.findIndex((_worker) => _worker.id === worker.id), 1);
 
                             // Loggo la distruzione del processo
-                            if(this.options.log)
+                            if(this.log)
                                 console.log('[' + worker.process.pid + '] Worker terminato con codice ' + code + '');
                         
                             // Creo un nuovo worker
@@ -269,7 +391,7 @@ export default class RestApi<T> {
                 }
 
                 // Creo i processi figli
-                const len: number = (this.options.cluster.length === 'max') ? cpus().length : this.options.cluster.length;
+                const len: number = (this.clusterOpt.length === 'max') ? cpus().length : this.clusterOpt.length;
 
                 for(let i=0; i<len; i++)
                     spawnWorker();
@@ -283,58 +405,73 @@ export default class RestApi<T> {
         }
 
 
-        // Inizializzo i server necessari: HTTP
+        // Inizializzo i server necessari
+        // HTTP
         let httpServer: http.Server | undefined = undefined;
-        if(this.options.http.enabled) {
-            const port: number = this.options.http.port == undefined ? 80 : this.options.http.port;
+
+        // Se l'http è abilitato
+        if(this.http.enabled) {
+            // Ottengo la porta dove abilitare il server http
+            const port: number = (this.http.port == undefined) ? 80 : this.http.port;
 
             // Stampo un messaggio informativo
-            if(this.options.log && cluster.isPrimary)
-                console.log('[' + process.pid + '] Server HTTP avviato sulla porta ' + port);
+            if(this.log && cluster.isPrimary)
+                console.log('Server HTTP started on the port ' + port);
 
-            if(!this.options.cluster?.enabled || (this.options.cluster?.enabled && cluster.isWorker)) {
+            // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
+            if(!this.clusterOpt.enabled || (this.clusterOpt.enabled && cluster.isWorker)) {
+                // Creo il server http
                 httpServer = http.createServer(
-                    async (request, response) => {
+                    (request, response) => {
                         this.handleHTTP(request, response);
                     }
                 );
 
+                // Avvio il server http
                 httpServer.listen(port);
             }
         }
 
+
         // HTTPS
         let httpsServer: https.Server | undefined = undefined;
-        if(this.options.https.enabled) {
-            const port: number = this.options.https.port == undefined ? 443 : this.options.https.port;
+
+        if(this.https.enabled) {
+            // Ottengo la porta dove avviare il server
+            const port: number = (this.https.port == undefined) ? 443 : this.https.port;
 
             // Stampo un messaggio informativo
-            if(this.options.log && cluster.isPrimary)
-                console.log('[' + process.pid + '] Server HTTPS avviato sulla porta ' + port);
+            if(this.log && cluster.isPrimary)
+                console.log('Server HTTPS started on the port ' + port);
 
-            if(!this.options.cluster?.enabled || (this.options.cluster?.enabled && cluster.isWorker)) {
+            // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
+            if(!this.clusterOpt?.enabled || (this.clusterOpt?.enabled && cluster.isWorker)) {
+                // Creo il server https
                 httpsServer = https.createServer(
                     {
-                        key: fs.readFileSync(this.options.https.keyPath),
-                        cert: fs.readFileSync(this.options.https.certPath)
+                        key: fs.readFileSync(this.https.keyPath),
+                        cert: fs.readFileSync(this.https.certPath)
                     },
                     async (request, response) => {
                         this.handleHTTP(request, response);
                     }
                 );
 
-                httpsServer.listen(this.options.https.port == undefined ? 443 : this.options.https.port);
+                // Avvio il server
+                httpsServer.listen(port);
             }
         }
 
+
         // WebSocket
-        if(this.options.websocket.enabled) {
+        if(this.websocket.enabled) {
+            // Dichiaro la funzione per inizializzare una nuova connessione websocket
             const initWebsocket = async (ws: WebSocket) => {
                 // Genero le informazioni relative al websocket
                 const wsData: WebsocketData<T> = {
                     id: '',
                     ws: ws,
-                    common: (this.options.common == undefined) ? undefined : new this.options.common()
+                    common: (this.common == undefined) ? undefined : new this.common()
                 }
     
                 // Genero un ID univoco per il websocket
@@ -372,14 +509,14 @@ export default class RestApi<T> {
                         if(isAvailable)
                             break;
                     }
-                } while(wsData.id == 'broadcast' || this.arrayWs.find(ws => ws.id === wsData.id) != undefined);
+                } while(wsData.id == 'broadcast' || this.websocketClients.find(ws => ws.id === wsData.id) != undefined);
                 
                 // Aggiungo le informazioni relative al websocket nell'array
-                this.arrayWs.push(wsData);
+                this.websocketClients.push(wsData);
     
                 // Loggo la connessione del websocket
-                if(this.options.log)
-                    console.log('[' + process.pid + '] Nuovo websocket connesso con id ' + wsData.id);
+                if(this.log)
+                    console.log('[' + process.pid + '] New websocket client with id: ' + wsData.id);
     
                 // Aggiungo l'evento per la ricezione dei messaggi
                 ws.on('message',
@@ -391,39 +528,45 @@ export default class RestApi<T> {
                 // Aggiungo l'evento per rimuovere le informazioni relative al websocket alla chiusura
                 ws.on('close',
                     () => {
-                        this.arrayWs.splice(this.arrayWs.findIndex(_wsData => wsData.id === _wsData.id), 1);
+                        this.websocketClients.splice(this.websocketClients.findIndex(_wsData => wsData.id === _wsData.id), 1);
                     }
                 );
             }
     
-            if(this.options.websocket.onHttp !== false) {
-                if(this.options.log && cluster.isPrimary) 
-                    console.log('[' + process.pid + '] Server WS avviato');
-                
-                if(httpServer != undefined && (!this.options.cluster?.enabled || (this.options.cluster?.enabled && cluster.isWorker))) {
-                    let server = new WebSocketServer({ server: httpServer });
-                    server.on('connection', initWebsocket);
+            // Se il websocket è abilitato sull'http
+            if(this.websocket.onHttp === true) {
+                // Controllo che il server http sia presente
+                if(httpServer == undefined) {
+                    console.error('Impossible to start the websocket server on the http: HTTP server is disabled');
+                } else {
+                    // Stampo un messaggio informativo
+                    if(this.log && cluster.isPrimary) 
+                        console.log('Websocket started on the http server');
+                    
+                    // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
+                    if((!this.clusterOpt.enabled || (this.clusterOpt.enabled && cluster.isWorker))) {
+                        const server = new WebSocketServer({ server: httpServer });
+                        server.on('connection', initWebsocket);
+                    }
                 }
             }
     
-            if(this.options.websocket.onHttps !== false) {
-                if(this.options.log && cluster.isPrimary) 
-                    console.log('[' + process.pid + '] Server WSS avviato');
+            if(this.websocket.onHttps === true) {
+                if(httpsServer != undefined) {
+                    console.error('Impossible to start the websocket server on the https: HTTPS server is disabled');
+                } else {
+                    // Stampo un messaggio informativo
+                    if(this.log && cluster.isPrimary) 
+                        console.log('Websocket started on the https server');
 
-                if(httpsServer != undefined && (!this.options.cluster?.enabled || (this.options.cluster?.enabled && cluster.isWorker))) {
-                    let server = new WebSocketServer({ server: httpsServer });
-                    server.on('connection', initWebsocket);
+                    // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
+                    if((!this.clusterOpt.enabled || (this.clusterOpt.enabled && cluster.isWorker))) {
+                        const server = new WebSocketServer({ server: httpsServer });
+                        server.on('connection', initWebsocket);
+                    }
                 }
             }
         }
-    }
-
-    /**
-     * Decostruttore della classe RestApi
-     */
-    decostructor(): void {
-        if(this.sshClient != undefined)
-            this.sshClient.end();
     }
 
 
@@ -437,7 +580,7 @@ export default class RestApi<T> {
             // Controllo se è una richiesta di upgrade
             if(request.headers.upgrade != undefined) {
                 // Se si tratta di upgrade websocket, so come comportarmi
-                if(request.headers.upgrade == 'websocket' && this.options.websocket.enabled) {
+                if(request.headers.upgrade == 'websocket' && this.websocket.enabled) {
                     // Controllo ci sia la chiave generata casualmente
                     if(request.headers['sec-websocket-key'] == undefined) {
                         // Se non c'è, rispondo 400 Bad Request
@@ -460,28 +603,61 @@ export default class RestApi<T> {
                 return;
             }
             
+            // Controllo che il metodo e l'url sia presente
+            if(request.method == undefined || request.url == undefined)
+                throw new RestException('Method or url not defined', 500);
 
-            // Ottengo il testo del body della richiesta
-            const rawBody = await this.getBodyRequest(request);
+            // Ottengo il body della richiesta
+            let rawBody: Buffer = await new Promise<Buffer>(
+                (resolve) => {
+                    // Dichiaro l'array per il body
+                    let body: any[] = [];
 
-            // Deserializzo il body
-            let body: { [key: string]: any } = this.deserialize(rawBody, request.headers['content-type']);
+                    // Quando ricevo dei dati, li aggiungo al body
+                    request.on('data',
+                        (data) => {
+                            body.push(data);
+                            
+                            // TODO
+                            // Troppi dati per una POST, termino la connessione
+                            // 1e6 === 1 * Math.pow(10, 6) === 1 * 1000000 ~~~ 1MB
+                            //if (body.length > 1e6)
+                            //    request.socket.destroy();
+                        }
+                    );
+
+                    // Al termine della richiesta
+                    request.on('end',
+                        () => {
+                            // Concateno tutti i dati arrivati in un body
+                            resolve(Buffer.concat(body));
+                        }
+                    );
+                }
+            )
+
+            // Divido l'url in due, ottenendo i parametri
+            let params = request.url?.split('?', 2);
+
+            // Se c'è c'è un body definito
+            if(params && params.length > 1)
+                rawBody = Buffer.from(params[1]);
+
+            // Ottengo il testo del body della richiesta e lo deserializzo
+            const body: { [key: string]: any } = this.deserialize(rawBody, request.headers['content-type']);
 
             // Elimino i parametri dall'url e lo normalizzo
-            let url = request.url?.split('?')[0];
-            url = url?.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
-            url = url?.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
+            let url = request.url.split('?')[0];
+            url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
+            url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
             url = (url === '/') ? '' : url;
             
-            if(request.method == undefined || url == undefined)
-                throw new RestException('Method or url not defined', 500);
-            
             // Se il CORS è abilitato
-            if(this.options.cors.enabled) {
+            if(this.cors.enabled) {
                 // Se sono specificati dei domini permessi nelle opzioni, controllo che l'origin sia tra questi
-                if(this.options.cors.domains == undefined || (request.headers.origin != undefined && this.options.cors.domains.includes(request.headers.origin))) {
+                if(this.cors.domains == undefined || (request.headers.origin != undefined && this.cors.domains.includes(request.headers.origin))) {
                     // Indico che la richiesta è disponibile all'origine corrente e che la risposta potrebbe variare
-                    response.setHeader('Access-Control-Allow-Origin', request.headers.origin != undefined ? request.headers.origin : '*');
+                    response.setHeader('Access-Control-Allow-Origin', (request.headers.origin == undefined) ? '*' : request.headers.origin);
                     response.setHeader('Vary', 'Origin');
                 } else {
                     // Indico che la richiesta è disponibile a tutte le origini
@@ -505,12 +681,12 @@ export default class RestApi<T> {
                     // Se ci sono degli headers che vengono richiesti
                     if(request.headers['access-control-request-headers'] != undefined) {
                         // Se sono specificati degli headers permessi nelle opzioni
-                        if(this.options.cors.headers != undefined) {
+                        if(this.cors.headers != undefined) {
                             const headers: Array<string> =  request.headers['access-control-request-headers'].split(',');
                             let permittedHeaders: Array<string> = [];
 
                             for(let i=0; i<headers.length; i++) {
-                                if(this.options.cors.headers.includes(headers[i].trim().toLowerCase()))
+                                if(this.cors.headers.includes(headers[i].trim().toLowerCase()))
                                     permittedHeaders.push(headers[i]);
                             }
                             
@@ -526,8 +702,8 @@ export default class RestApi<T> {
 
             if(request.method === 'OPTIONS') {
                 // Loggo la richiesta
-                if(this.options.log)
-                    console.log('[' + process.pid + '] Richiesta OPTIONS all\'url "' + url + '"');
+                if(this.log)
+                    console.log('[' + process.pid + '] OPTIONS request to "' + url + '"');
 
                 // Inserisco l'header con il codice 204 No Content e termino la richiesta
                 response.writeHead(204);
@@ -591,18 +767,19 @@ export default class RestApi<T> {
                 }
 
                 // Loggo la richiesta
-                if(this.options.log)
-                    console.log('[' + process.pid + '] Richiesta HTTP ' + request.method + ' all\'url "' + url + '"');
+                if(this.log)
+                    console.log('[' + process.pid + '] HTTP request ' + request.method + ' to "' + url + '"');
 
-                // Richiamo l'endpoint
-                let requestResult = await this.call(request.method, url, body, undefined, undefined, getCookie, setCookie);
+                // Richiamo l'endpoint e formatto la risposta
+                const result = this.serialize(
+                    this.formatResult(
+                        await this.call(request.method, url, body, undefined, undefined, getCookie, setCookie)
+                    )
+                );
                 
-                // Stampo la risposta nella richiesta HTTP
-                let formattedResponse = this.formatResult(requestResult);
-                let serializedResponse = this.serialize(formattedResponse);
-                
-                response.writeHead(200, undefined, {'content-type': serializedResponse.type});
-                response.end(serializedResponse.content);
+                // Mando la risposta al client
+                response.writeHead(200, undefined, { 'content-type': this.response });
+                response.end(result);
 
                 // Esco dalla funzione in quanto la richiesta è stata completata
                 return;
@@ -620,10 +797,10 @@ export default class RestApi<T> {
 
             if(exception instanceof RestException) {
                 // Stampo l'errore nella richiesta HTTP
-                let formattedResponse = await this.serialize(this.formatError(exception));
+                let result = await this.serialize(this.formatError(exception));
 
-                response.writeHead(exception.getResponseCode(), undefined, {'content-type': formattedResponse.type});
-                response.end(formattedResponse.content);
+                response.writeHead(200, undefined, { 'content-type': this.response });
+                response.end(result);
             }
         }
     }
@@ -634,7 +811,7 @@ export default class RestApi<T> {
      * @param data I dati della richiesta
      */
     protected async handleWS(wsData: WebsocketData<T>, data: Buffer | ArrayBuffer | Buffer[]): Promise<void> {
-        let message = <WebsocketMessage> this.deserialize(data, this.contentType[this.options.response]);
+        let message = <WebsocketMessage> this.deserialize(data);
 
         // Normalizzo l'url
         message.url = message.url.split('?')[0];
@@ -643,8 +820,8 @@ export default class RestApi<T> {
         message.url = (message.url === '/') ? '' : message.url;
         
         // Loggo la richiesta
-        if(this.options.log)
-            console.log('[' + process.pid + '] Richiesta Websocket ' + message.method + ' all\'url "' + message.url + '"');
+        if(this.log)
+            console.log('[' + process.pid + '] Websocket request ' + message.method + ' to "' + message.url + '"');
 
         let response = {
             id: message.id, 
@@ -665,8 +842,8 @@ export default class RestApi<T> {
             )
         }
 
-        let formattedResponse = this.serialize(response);
-        wsData.ws.send(formattedResponse.content);
+        const result = this.serialize(response);
+        wsData.ws.send(result);
     }
 
 
@@ -684,104 +861,91 @@ export default class RestApi<T> {
      * @param setCookie La funzione da utilizzare per impostare un cookie. Disponibile solo per le richieste HTTP.
      * @returns Un oggetto formattato con le funzioni formatResult e formatError
      */
-    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, body: { [key: string]: any } = {}, common: T | undefined = (this.options.common == undefined) ? undefined : new this.options.common(), websocketId?: string, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
-        // Dichiaro la connessione all'esterno del try-catch per la chiusura
-        let connection: undefined | mysql.Connection = undefined;
+    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, body: { [key: string]: any } = {}, common: T | undefined = (this.common == undefined) ? undefined : new this.common(), websocketId?: string, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
+        // Controllo se l'endpoint esiste
+        if(this.urlMap[method] == undefined || this.urlMap[method][url] == undefined)
+            throw new RestException('404 Not Found', 404);
 
-        try {
-            // Controllo se l'endpoint esiste
-            if(this.urlMap[method] == undefined || this.urlMap[method][url] == undefined)
-                throw new RestException('404 Not Found', 404);
+        // Trovo la funzione corrispondente al metodo e all'url
+        let fnData: EndpointData<T> = this.urlMap[method][url];
 
-            // Trovo la funzione corrispondente al metodo e all'url
-            let fnData: EndpointData<T> = this.urlMap[method][url];
- 
-            // Inizializzo i valori nel Controller
-            connection = await this.getConnection();
+        // Inizializzo il "this" da utilizzare con la funzione
+        const tmpThis: any = {
+            body: Object.freeze(body),
+            websocketId: websocketId,
+            getCookie: getCookie,
+            setCookie: setCookie,
+            api: this,
+            common: common,
+            metadata: {} 
+        }
 
-            const tmpThis: any = {
-                body: Object.freeze(body),
-                websocketId: websocketId,
-                getCookie: getCookie,
-                setCookie: setCookie,
-                connection: connection,
-                api: this,
-                common: common,
-                metadata: {} 
+        // Per ogni funzione presente nel controller
+        Object.getOwnPropertyNames(fnData.controller.prototype).filter(
+            (name) => {
+                return name !== 'constructor' &&
+                        typeof (<any> fnData.controller.prototype)[name] === "function" && 
+                        !(<any> fnData.controller.prototype)[name].isStatic;
             }
-
-            Object.getOwnPropertyNames(fnData.controller.prototype).filter(
-                (name) => {
-                    return name !== 'constructor' &&
-                            typeof (<any> fnData.controller.prototype)[name] === "function" && 
-                            !(<any> fnData.controller.prototype)[name].isStatic;
+        ).forEach(
+            (fnName) => {
+                // Inserisco una "funzione proxy" per richiamare la funzione presente con lo stesso this
+                tmpThis[fnName] = (...args: any) => {
+                    return (<any> fnData.controller.prototype)[fnName].apply(tmpThis, args);
                 }
-            ).forEach(
-                (fnName) => {
-                    tmpThis[fnName] = (...args: any) => {
-                        return (<any> fnData.controller.prototype)[fnName].apply(tmpThis, args);
+            }
+        );
+
+        // Controllo se la funzione attuale contiene funzioni di autorizzazione
+        if(fnData.metadata.check != undefined || this.authOpt.defaultFnNames.length > 0) {
+            // Estrapolo le funzioni da richiamare e "mustHaveConfirmFromAll"
+            let fnNames: string[] = fnData.metadata.check != undefined ? fnData.metadata.check.functions : this.authOpt.defaultFnNames;
+            let mustHaveConfirmFromAll: boolean = fnData.metadata.check != undefined ? fnData.metadata.check.mustHaveConfirmFromAll : this.authOpt.mustHaveConfirmFromAll;
+            
+            // 
+            let authenticated: boolean = fnNames.length > 0 ? false : true;
+
+            if(this.authFns != undefined)
+                for(let i=0; i<fnNames.length; i++) {
+                    let fn = this.authFns[fnNames[i]];
+                    let args = this.getArgsFromRequestBody(fn, body);
+                    let result: boolean = await fn.function.apply(tmpThis, args);
+
+                    // Se basta una funzione che sia valida, e la funzione corrente è valida
+                    if(!mustHaveConfirmFromAll && result) {
+                        // Autenticato
+                        authenticated = true;
+                        break;
                     }
-                }
-            );
-
-
-            // Controllo se la funzione attuale contiene check
-            if(this.options.auth != undefined && (fnData.metadata.check != undefined || this.options.auth.defaultFnNames != undefined)) {
-                let fnNames: string[] = fnData.metadata.check != undefined ?
-                                          fnData.metadata.check.functions :
-                                          (this.options.auth.defaultFnNames != undefined ? this.options.auth.defaultFnNames : []);
-
-                let mustHaveConfirmFromAll: boolean = fnData.metadata.check != undefined ?
-                                                        fnData.metadata.check.mustHaveConfirmFromAll :
-                                                        (this.options.auth.mustHaveConfirmFromAll != undefined ? this.options.auth.mustHaveConfirmFromAll : true);
-
-                let authenticated: boolean = fnNames.length > 0 ? false : true;
-
-                if(this.authFns != undefined)
-                    for(let i=0; i<fnNames.length; i++) {
-                        let fnCheckData = this.authFns[fnNames[i]];
-                        let args = this.getArgsFromRequestBody(fnCheckData, body);
-                        let result: boolean = (await fnCheckData.function.apply(tmpThis, args));
-
-                        if(!mustHaveConfirmFromAll && result) {
-                            authenticated = true;
-                            break;
-                        }
-                        
-                        if(mustHaveConfirmFromAll && !result) {
+                    
+                    // Se servono tutte le funzioni valide
+                    if(mustHaveConfirmFromAll) {
+                        // Se la funzione corrente non è valida
+                        if(!result) {
+                            // Non autenticato
                             authenticated = false;
                             break;
                         }
-
+                        
+                        // Se la funzione corrente è l'ultima
                         if(fnNames.length - 1 === i) {
+                            // Autenticato
                             authenticated = true;
                             break;
                         }
                     }
-                
-                // Controllo se l'autenticazione è fallita
-                if(!authenticated)
-                    throw new RestException('Authentication not valid', 401);
-            }
+                }
             
-            // Estrapolo gli argomenti e richiamo la funzione
-            let args = this.getArgsFromRequestBody(fnData, body);
-            let result = await fnData.function.apply(tmpThis, args);
-
-            return result;
-        } catch (exception: any) {
-            if(exception instanceof Error) 
-                exception = new RestException(exception.message, 500);
-            else if(typeof exception === 'string')
-                exception = new RestException(exception, 500);
-            else if(!(exception instanceof RestException))
-                exception = new RestException('500 Internal Server Error', 500);
-
-            // Sollevo l'eccezione, ora castata a RestError
-            throw exception;
-        } finally {
-            connection?.end();
+            // Controllo se l'autenticazione è fallita
+            if(!authenticated)
+                throw new RestException('Authentication not valid', 401);
         }
+        
+        // Estrapolo gli argomenti e richiamo la funzione
+        let args = this.getArgsFromRequestBody(fnData, body);
+        let result = await fnData.function.apply(tmpThis, args);
+
+        return result;
     }
 
     /**
@@ -809,186 +973,54 @@ export default class RestApi<T> {
     }
     
 
-
-    // TODO: Controllare che tipo è "Data" nell'evento data della request
-    protected async getBodyRequest(request: http.IncomingMessage): Promise<Buffer> {
-        return new Promise<Buffer> (
-            (resolve) => {
-                // A seconda del metodo, gestisco la richiesta
-                switch(request.method) {
-                    case 'GET':
-                        // Divido l'url in due, ottenendo i parametri
-                        let params = request.url?.split('?', 2);
-
-                        // Indico i parametri come il body della richiesta
-                        if(params && params.length > 1)
-                            resolve(Buffer.from(params[1]));
-
-                        resolve(Buffer.from(''));
-                        break;
-
-                    default:
-                        // Dichiaro la variabile dove contenere il body della richiesta
-                        let body: any[] = [];
-
-                        // Quando ricevo dei dati, li aggiungo alla stringa body
-                        request.on('data',
-                            (data) => {
-                                body.push(data);
-                                
-                                // TODO
-                                // Troppi dati per una POST, termino la connessione
-                                // 1e6 === 1 * Math.pow(10, 6) === 1 * 1000000 ~~~ 1MB
-                                //if (body.length > 1e6)
-                                //    request.socket.destroy();
-                            }
-                        );
-
-                        request.on('end',
-                            () => {
-                                resolve(Buffer.concat(body));
-                            }
-                        );
-
-                        break;
-                }
-            }
-        );
-    }
-
     /**
      * Deserializza un buffer di dati, a seconda del content type
-     * @param rawBody Il Buffer da deserializzare
+     * @param value Il Buffer da deserializzare
      * @param contentType Il tipo di contenuto nel buffer
      * @returns L'oggetto, trasposto dal buffer, deserializzato
      */
-    protected deserialize(rawBody: Buffer | ArrayBuffer | Buffer[], contentType?: string): { [key: string]: any } {
+    protected deserialize(value: Buffer | ArrayBuffer | Buffer[], contentType: string = this.response): { [key: string]: any } {
         // Se è un array, è per forza di Buffer: lo converto in Buffer
-        if(Array.isArray(rawBody))
-            rawBody = Buffer.concat(rawBody);
+        if(Array.isArray(value))
+            value = Buffer.concat(value);
 
         // Se non sono presenti byte nel Buffer, restituisco un oggetto vuoto
-        if(rawBody instanceof Buffer && rawBody.length === 0)
+        if(value instanceof Buffer && value.length === 0)
             return {};
         else
-            if(rawBody.byteLength === 0)
+            if(value.byteLength === 0)
                 return {};
-        
-        switch(contentType) {
-            case 'application/json':
-                return JSON.parse(rawBody.toString());
 
-            case 'application/bson':
-                let tmpBody: Array<{ [key: string]: any }> = [];
-                BSON.deserializeStream(rawBody, 0, 1, tmpBody, 0, { allowObjectSmallerThanBufferSize: true });
-                return tmpBody[0];
+        for(const formatterName in this.formatters) {
+            const formatter = this.formatters[formatterName];
 
-            case 'form-data':
-                // TODO
-                break;
-
-            case undefined:
-            case 'x-www-form-urlencoded':
-            default:
-                // Inizializzo body
-                let body: { [key: string]: any } = {};
-
-                // Per ogni parametro, divisa da &, ottengo nome e valore
-                rawBody.toString().split('&').forEach(
-                    (param: string) => {
-                        // Divido il parametro con "=" e ottengo il valore
-                        let splittedParam = param.split('=', 2);
-                        let value = decodeURIComponent(splittedParam[1]);
-
-                        // Ottengo il nome
-                        let name = decodeURIComponent(splittedParam[0]);
-                                                    
-                        // Se c'è almeno un [, analizzo il contenuto del nome
-                        let squareOpenIndex = name.indexOf('[');
-
-                        if(squareOpenIndex !== -1) {
-                            // Estrapolo il nome iniziale del parametro
-                            let firstName = name.slice(0, squareOpenIndex);
-                            name = name.slice(firstName.length);
-
-                            // Estrapolo tutti gli altri nomi dei parametri tra [ e ]
-                            let names = [firstName];
-                            
-                            do {
-                                let currentName = name.slice(name.indexOf('[') + 1, name.indexOf(']'));
-                                name = name.slice(currentName.length + 2);
-
-                                names.push(currentName);
-                            } while((squareOpenIndex = name.indexOf('[')) !== -1);
-
-                            // Dichiaro l'oggetto corrente, che cambierà ad ogni ciclo
-                            let currentObj: any = body;
-                            
-                            // Elimino dall'array ogni valore che è già presente in params
-                            for(let i=0; i<names.length; i++) {
-                                // Dichiaro il nome corrente
-                                let name = names[i];
-
-                                // Controllo se è già presente in currentObj
-                                if(name in currentObj) {
-                                    // Aggiorno il nuovo oggetto
-                                    currentObj = currentObj[name];
-                                    
-                                    // Rimuovo name da names
-                                    names.shift();
-                                } else
-                                    // Altrimenti esco dal ciclo
-                                    break;
-                            }
-                            
-                            // A partire dal primo oggetto esistente in params, creo gli altri e ne inserisco il valore
-                            names.forEach(
-                                (name, index) => {
-                                    // Se è l'ultimo indice, devo inserire il valore all'interno di currentObj
-                                    if(index === names.length - 1) {
-                                        if(Array.isArray(currentObj))
-                                            currentObj.push(value);
-                                        else
-                                            currentObj[name] = value;
-                                    } else {
-                                        // Altrimenti devo inizializzare un oggetto o array, aggiornando currentObj
-                                        currentObj[name] = (names[index + 1] === '') ? [] : {};
-                                        currentObj = currentObj[name];
-                                    }
-                                }
-                            );
-                        } else
-                            // Altrimenti inserisco direttamente la variabile
-                            body[name] = value;
-                    }
-                );
-
-                return body;
+            if(formatterName === contentType)
+                // Restituisco il valore restituito
+                return formatter.fromBuffer(value);
         }
 
-        return {};
+        throw new RestException('Impossible to understand body', 500);
     }
 
     /**
      * Formatta la risposta, in accordo al valore in this.responseType
-     * @param obj Il valore da formattare
+     * @param value Il valore da formattare
      * @returns Un oggetto con la risposta formattata e il suo content-type
      */
-    protected serialize(obj: any): { type: string, content: Buffer } {
-        switch(this.options.response) {
-            case 'json':
-                obj = JSON.stringify(obj);
-                break;
+    protected serialize(value: any, contentType: string = this.response): Buffer | ArrayBuffer | Buffer[] {
+        for(const formatterName in this.formatters) {
+            const formatter = this.formatters[formatterName];
 
-            case 'bson':
-                obj = BSON.serialize(obj);
-                break;
+            if(formatterName === contentType) {
+                if(formatter.toBuffer == undefined)
+                    break;
+                
+                // Restituisco il valore restituito
+                return formatter.toBuffer(value);
+            }
         }
 
-        return {
-            content: obj,
-            type: this.contentType[this.options.response]
-        }
+        throw new RestException('Impossible to serialize response', 400);
     }
 
 
@@ -1081,80 +1113,21 @@ export default class RestApi<T> {
         return args;
     }
 
-
-    /**
-     * Crea una connessione al database, se i parametri sono stati specificati
-     * @returns La connessione al database o undefined
-     */
-    protected async getConnection(): Promise<mysql.Connection | undefined> {
-        if(this.options.database == undefined)
-            return undefined;
-
-        let stream: ssh2.ClientChannel | undefined = undefined;
-
-        // Se sono presenti opzioni per il tunnel ssh
-        if(this.options.database.ssh != undefined) {
-            // Se il client ssh non è ancora stato inizializzato, lo inizializzo
-            if(this.sshClient == undefined) {
-                this.sshClient = new ssh2.Client();
-        
-                // Mi connetto al'ssh
-                await new Promise<void>(
-                    (resolve, reject) => {
-                        this.sshClient!.on('ready', resolve);
-                        this.sshClient!.on('error', reject);
-
-                        this.sshClient!.connect({
-                            host: this.options.database!.ssh!.host,
-                            port: this.options.database!.ssh!.port,
-                            username: this.options.database!.ssh!.username,
-                            password: this.options.database!.ssh!.password,
-                            privateKey: (this.options.database!.ssh!.privateKeyPath != undefined && fs.existsSync(this.options.database!.ssh!.privateKeyPath)) ? fs.readFileSync(this.options.database!.ssh!.privateKeyPath!) : undefined
-                        });
-                    }
-                );
-            }
-
-            // Forward traffic to the database server
-			stream = await new Promise(
-				(resolve, reject) => {
-					this.sshClient!.forwardOut(this.options.database!.ssh!.host, 3306, '127.0.0.1', 3306, // your-database-host
-						(err, channel) => {
-							if (err) {
-								reject(err);
-							} else {
-								resolve(channel);
-							}
-						},
-					);
-				}
-			);
-        }
-
-        // Creo una connessione al database, utilizzando lo stream ssh se presente
-        return await mysql.createConnection({
-            connectionLimit: this.options.database.connectionLimit,
-            host: this.options.database.host,
-            user: this.options.database.user,
-            password: this.options.database.password,
-            database: this.options.database.database,
-            stream: stream
-        });
-    }
-
-
     /**
      * Ottiene un'array di websocket con i relativi dati collegati
      */
     public async getWebsocket(): Promise<Array<{ id: string, common?: T }>> {
-        if(this.options.cluster?.enabled === true) {
+        // Se il cluster è abilitato
+        if(this.clusterOpt.enabled === true) {
             // Inizializzo il messaggio
             const message: ClusterMessage = {
                 type: 'message',
                 event: 'GET_ALL_WEBSOCKET'
             }
 
+            // Se sono il processo primario
             if(cluster.isPrimary)
+                // Fingo che il messaggio sia arrivato da un processo figlio e ne restituisco i dati
                 return <any> (await this.handleClusterMessage(message))!.data;
             else
                 return new Promise<Array<{ id: string, common: T }>>(
@@ -1177,11 +1150,11 @@ export default class RestApi<T> {
                 );
         }
 
-        return this._getWebsocket();
+        return this.getLocalWebsockets();
     }
 
-    protected async _getWebsocket(): Promise<Array<{ id: string, common?: T }>> {
-        return this.arrayWs.map(
+    protected async getLocalWebsockets(): Promise<Array<{ id: string, common?: T }>> {
+        return this.websocketClients.map(
             (wsData) => {
                 return {
                     id: wsData.id,
@@ -1199,7 +1172,7 @@ export default class RestApi<T> {
      * @param data I dati relativi all'evento
      */
     public async emit(id: string | string[] | 'broadcast', event: string, data: any) {
-        if(this.options.cluster?.enabled === true) {
+        if(this.clusterOpt?.enabled === true) {
             const message: ClusterMessage = {
                 type: 'message',
                 event: 'EMIT',
@@ -1215,15 +1188,16 @@ export default class RestApi<T> {
             else
                 process.send!(message);
         } else
-            this._emit(id, event, data);
+            this.emitToLocalWebsockets(id, event, data);
     }
 
-    protected async _emit(id: string | string[] | 'broadcast', event: string, data: any) {
+    protected async emitToLocalWebsockets(id: string | string[] | 'broadcast', event: string, data: any) {
         if(!Array.isArray(id) && id !== 'broadcast')
             id = [ id ];
             
-        const buffer: Buffer = (await this.serialize({ event: event, data: data })).content;
-        for(const wsData of this.arrayWs)
+        const buffer: Buffer | ArrayBuffer | Buffer[] = await this.serialize({ event: event, data: data });
+        
+        for(const wsData of this.websocketClients)
             if(id === 'broadcast' || id.includes(wsData.id))
                 wsData.ws.send(buffer);
     }
@@ -1246,7 +1220,7 @@ export default class RestApi<T> {
                         const id: string = message.data!.id;
     
                         // Per ogni processo figlio
-                        this.workers.forEach(
+                        this.clusterWorkers.forEach(
                             (worker) => {
                                 // Inserisco in ids la promise in attesa degli id
                                 promises.push(
@@ -1302,7 +1276,7 @@ export default class RestApi<T> {
                         const promises: Array<Promise<{ id: string, common: T }>> = [];
                     
                         // Per ogni processo figlio
-                        this.workers.forEach(
+                        this.clusterWorkers.forEach(
                             (worker) => {
                                 // Inserisco in ids la promise in attesa degli id
                                 promises.push(
@@ -1318,7 +1292,7 @@ export default class RestApi<T> {
                                             const message: ClusterMessage = {
                                                 type: 'message',
                                                 event: 'GET_ALL_WEBSOCKET',
-                                                id: messageId!
+                                                id: messageId
                                             }
     
                                             // Aggiungo il messaggio all'array
@@ -1355,7 +1329,7 @@ export default class RestApi<T> {
                             throw new Error('You can\'t use the * (wildcard) as a name of event');
     
                         // Per ogni processo figlio
-                        this.workers.forEach(
+                        this.clusterWorkers.forEach(
                             (worker) => {
                                 // Mando il messaggio al worker
                                 worker.send({
@@ -1375,7 +1349,7 @@ export default class RestApi<T> {
                         const id: string = message.data!.id;
 
                         // Controllo se l'id è disponibile sul worker corrente
-                        const isAvailable: boolean = !this.arrayWs.some(wsData => wsData.id === id);
+                        const isAvailable: boolean = !this.websocketClients.some(wsData => wsData.id === id);
 
                         // Creo la risposta
                         const response: ClusterResponse<T> = {
@@ -1393,7 +1367,7 @@ export default class RestApi<T> {
                         const response: ClusterResponse<T> = {
                             type: 'response',
                             id: message.id!,
-                            data: await this._getWebsocket()
+                            data: await this.getLocalWebsockets()
                         }
 
                         // Invio la risposta al processo principale
@@ -1402,7 +1376,7 @@ export default class RestApi<T> {
                     }
 
                     case 'EMIT':
-                        this._emit(message.data.ids, message.data.event, message.data.data);
+                        this.emitToLocalWebsockets(message.data.ids, message.data.event, message.data.data);
                         break;
                 }
             }

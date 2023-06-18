@@ -23,9 +23,6 @@ const api = new RestApi({
     (event) => {
         process.on(event, 
             () => {
-                // Decostruisco le API, a.k.a. elimino le connessioni
-                api.decostructor();
-        
                 // Stampo un messaggio informativo
                 if(cluster.isPrimary)
                     console.log('[' + process.pid + '] Server stoppato!');
