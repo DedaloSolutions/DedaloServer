@@ -654,14 +654,10 @@ export default class RestApi<T> {
             
             // Se il CORS è abilitato
             if(this.cors.enabled) {
-                // Controllo che sia presente un'origine
-                if(request.headers.origin == undefined)
-                    throw new RestException('Origin not specified', 400);
-
                 // Se sono specificati dei domini permessi nelle opzioni, controllo che l'origin sia tra questi
-                if(this.cors.domains == undefined || this.cors.domains.includes(request.headers.origin)) {
+                if(this.cors.domains == undefined || (request.headers.origin != undefined && this.cors.domains.includes(request.headers.origin))) {
                     // Indico che la richiesta è disponibile all'origine corrente e che la risposta potrebbe variare
-                    response.setHeader('Access-Control-Allow-Origin', request.headers.origin);
+                    response.setHeader('Access-Control-Allow-Origin', (request.headers.origin == undefined) ? '*' : request.headers.origin);
                     response.setHeader('Vary', 'Origin');
                 } else {
                     // Indico che la richiesta è disponibile a tutte le origini

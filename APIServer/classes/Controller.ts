@@ -1,4 +1,3 @@
-import { Connection } from 'mysql2';
 import RestApi from './RestApi';
 
 // Classe per distinguere i Controller
@@ -9,7 +8,6 @@ export default class Controller<T> {
     websocketId?: string;
 
     body!: { [key: string]: string };
-    connection?: Connection;
     api!: RestApi<T>;
     common?: T;
 }
