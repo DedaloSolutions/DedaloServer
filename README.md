@@ -5,10 +5,7 @@ A simple base for build a RestApi using HTTP, HTTPS and Websocket protocols; wri
 ## Dependencies
 
 - [reflect-metadata](https://www.npmjs.com/package/reflect-metadata)
-- [bson](https://www.npmjs.com/package/bson)
 - [ws](https://www.npmjs.com/package/ws)
-- [mysql2](https://www.npmjs.com/package/mysql2)
-- [ssh2](https://www.npmjs.com/package/ssh2)
 
 ## Development dependencies
 
