@@ -51,10 +51,11 @@ A simple base for build a RestApi using HTTP, HTTPS and Websocket protocols; wri
 
 - **Add the controller and his url in the index.ts file.** You can add it to the array into the RestApi's instance creation.
 
-- **Add a endpoint**, inserting a **public** and **static** function in the controller, then add to it a decorator with the url of the endpoint as parameter. The decorators available are:
+- **Add a endpoint**, inserting a **public**, **not static** function in the controller, then add to it a decorator with the url of the endpoint as parameter. The decorators available are:
   - @Get()
   - @Post()
   - @Put()
+  - @Patch()
   - @Delete()
 
 </br>
@@ -87,7 +88,7 @@ The API offer supports to asynchronous events:
 
 ## Client Example
 
-There is also a client example, to show how to interact and endpoints and events from a client. In the example (**examples/AxiosClient**) you can found a custom implementation of the class **ApiClient** that manage the connection with the api.
+There is also a client example, to show how to interact and endpoints and events from a client. In the example (**examples/APIClient**) you can found a custom implementation of the class **ApiClient** that manage the connection with the api.
 </br>
 From there you can make an instance of ApiClient; the constructor supports 4 parameters:
 
