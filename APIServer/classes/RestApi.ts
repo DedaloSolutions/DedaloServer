@@ -869,7 +869,7 @@ export default class RestApi<T> {
                          url: string,
                          query: { [key: string]: any } = {},
                          body: { [key: string]: any } = {},
-                         common: T | undefined = (this.common == undefined) ? undefined : new this.common()): Promise<any> {
+                         common?: T): Promise<any> {
         
         // Controllo se l'endpoint esiste
         if(this.urlMap[method] == undefined || this.urlMap[method][url] == undefined)
@@ -878,11 +878,14 @@ export default class RestApi<T> {
         // Trovo la funzione corrispondente al metodo e all'url
         let fnData: EndpointData<T> = this.urlMap[method][url];
 
+        // Mi assicuro che "common" sia inizializzato
+        common = (this.common == undefined) ? undefined : new this.common();
+
         // Inizializzo il "this" da utilizzare con la funzione
         const tmpThis: any = {
+            api: this,
             query,
             body,
-            api: this,
             common
         }
 
