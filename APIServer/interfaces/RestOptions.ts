@@ -3,7 +3,8 @@ import Controller from "../classes/Controller"
 export default interface RestOptions<T> {
     url: string,
     controllers: Array<typeof Controller<T>>,
-    response?: 'json' | 'bson',
+    responseType?: string,
+    maxPostLength?: number, 
     auth?: {
         authController: typeof Controller<T>,
         defaultFnNames?: string[],

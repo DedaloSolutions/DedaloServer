@@ -1,12 +1,29 @@
 import RestApi from './RestApi';
 
-// Classe per distinguere i Controller
-export default class Controller<T> {
-    // Qui ci vanno tutti i dati in commonData, per indicare a typescript cosa contiene this
-    getCookie?: () => { [key: string]: string };
-    setCookie?: (name: string, value: string, httpOnly?: boolean, secure?: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => void;
-    websocketId?: string;
+interface BaseType {
+    type: string;
+    body: object;
+  }
+  
+  interface HttpType extends BaseType {
+    type: 'http';
+    getCookie: () => void;
+  }
+  
+  interface WebsocketType extends BaseType {
+    type: 'websocket';
+    id: string;
+  }
+  
+  type MyType = HttpType | WebsocketType;
 
+// Classe per distinguere i Controller
+export default class Controller<T> implements HttpType, WebsocketType {
+    type!: any;
+    getCookie!: () => void;
+    id!: string;
+
+    query!: { [key: string]: string };
     body!: { [key: string]: string };
     api!: RestApi<T>;
     common?: T;

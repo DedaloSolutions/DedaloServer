@@ -24,15 +24,26 @@ import WebsocketMessage from '../interfaces/WebsocketMessage';
 import controllerSymbol from '../decorators/Url/Symbol';
 import endpointSymbol from '../decorators/Endpoint/Symbol';
 import authSymbol from '../decorators/Auth/Symbol';
+import parametersSymbol from '../decorators/Parameters/Symbol';
+
 import Formatters from '../interfaces/Formatter';
 
-
+// Eccezioni
+const MethodOrUrlUndefinedException = new RestException('Method or url not defined', 500);
+const UrlNotFoundException = new RestException('Not found', 404);
+const UnauthorizatedException = new RestException('Authentication not valid', 401);
+const CannotHandleRequestException = new RestException('The server could\'t understand the request', 400);
+const GenericException = new RestException('Internal Server Error', 500);
+const CannotDeserializeException = new RestException('Impossible to parse body', 500);
+const CannotSerializeException = new RestException('Impossible to serialize response', 500);
+const MissingParameterException = new RestException('Parameter missing', 400);
 
 export default class RestApi<T> {
     // Opzioni generiche
     protected url: string; // L'url iniziale delle api
-    protected response: string = 'application/json'; // Il tipo di risposta da restituire 
+    protected responseType: string = 'application/json'; // Il tipo di risposta da restituire 
     protected cors: { enabled: false } | { enabled: true, domains?: Array<string>, headers?: Array<string> };
+    protected maxPostLength: number = 1e6; // Massima lunghezza di una POST (default: 1)
 
     // Mappa degli endpoint
     protected urlMap: {
@@ -72,12 +83,12 @@ export default class RestApi<T> {
                 return Buffer.from(JSON.stringify(value));
             }
         },
-        'form-data': {
+        'application/form-data': {
             fromBuffer: (value) => {
                 // TODO
             }
         },
-        'x-www-form-urlencoded': {
+        'application/x-www-form-urlencoded': {
             fromBuffer: (value) => {
                 // Inizializzo body
                 let body: { [key: string]: any } = {};
@@ -172,6 +183,7 @@ export default class RestApi<T> {
         */
     };
 
+    
 
     /**
      * Costruttore della classe RestApi
@@ -188,7 +200,35 @@ export default class RestApi<T> {
         
         // Opzioni generiche
         this.url = options.url;
+
+        if(options.responseType != undefined) {
+            let found: boolean = false;
+
+            // Cerco il formattatore adeguato
+            for(const formatterName in this.formatters) {
+                const formatter = this.formatters[formatterName];
+
+                // Se il formattatore corrisponde al nome
+                if(formatterName === options.responseType) {
+                    // Aggiorno il flag
+                    found = true;
+
+                    // Controllo che abbia il toBuffer
+                    if(formatter.toBuffer == undefined)
+                        throw new Error('Cannot set the formatter to "' + formatterName + '": toBuffer function not found');
+
+                    // Esco dal for
+                    break;
+                }
+            }
+
+            // Se non l'ho trovato
+            if(!found)
+                throw new Error('Cannot find the formatter "' + options.responseType + '"');
+        }
+
         this.cors = (typeof options.cors === 'boolean' || typeof options.cors === 'undefined') ? { enabled: (options.cors == undefined) ? false : options.cors } : options.cors;
+        this.maxPostLength = (options.maxPostLength == undefined) ? this.maxPostLength : options.maxPostLength;
 
         // Mappa degli endpoint
         this.urlMap = {};
@@ -605,24 +645,29 @@ export default class RestApi<T> {
             
             // Controllo che il metodo e l'url sia presente
             if(request.method == undefined || request.url == undefined)
-                throw new RestException('Method or url not defined', 500);
+                throw MethodOrUrlUndefinedException;
 
             // Ottengo il body della richiesta
             let rawBody: Buffer = await new Promise<Buffer>(
                 (resolve) => {
-                    // Dichiaro l'array per il body
+                    // Dichiaro l'array per il body e il conteggio dei byte
                     let body: any[] = [];
+                    let length: number = 0;
 
                     // Quando ricevo dei dati, li aggiungo al body
                     request.on('data',
-                        (data) => {
+                        (data: Uint8Array) => {
+                            // Aggiungo il chunk all'array di dati
                             body.push(data);
-                            
-                            // TODO
+
+                            // Aggiorno la lunghezza dei dati in arrivo
+                            length += data.length;
+
                             // Troppi dati per una POST, termino la connessione
-                            // 1e6 === 1 * Math.pow(10, 6) === 1 * 1000000 ~~~ 1MB
-                            //if (body.length > 1e6)
-                            //    request.socket.destroy();
+                            if (length > this.maxPostLength) {
+                                // Termino forzatamente la richiesta
+                                request.socket.destroy();
+                            }
                         }
                     );
 
@@ -636,15 +681,16 @@ export default class RestApi<T> {
                 }
             )
 
-            // Divido l'url in due, ottenendo i parametri
-            let params = request.url?.split('?', 2);
-
-            // Se c'è c'è un body definito
-            if(params && params.length > 1)
-                rawBody = Buffer.from(params[1]);
-
             // Ottengo il testo del body della richiesta e lo deserializzo
             const body: { [key: string]: any } = this.deserialize(rawBody, request.headers['content-type']);
+
+            // Divido l'url in due, ottenendo i parametri
+            const rawQuery = request.url?.split('?', 2);
+            let query: { [key: string]: any } = {};
+
+            // Se c'è c'è un body definito
+            if(rawQuery && rawQuery.length > 1)
+                query = this.deserialize(Buffer.from(rawQuery[1]), 'application/x-www-form-urlencoded');
 
             // Elimino i parametri dall'url e lo normalizzo
             let url = request.url.split('?')[0];
@@ -716,56 +762,6 @@ export default class RestApi<T> {
 
             // Se il metodo è uno gestito dagli endpoint
             if(request.method == 'GET' || request.method == 'POST' || request.method == 'PUT' || request.method == 'DELETE' || request.method == 'PATCH') {
-                // Estrapolo i cookie
-                let cookie = {};
-
-                if(request.headers.cookie != undefined) {
-                    cookie = request.headers.cookie
-                        .split(';') // Divido l'header in modo da ottenere ogni cookie singolo
-                        .map((cookie) => cookie.split('=')) // Divido ogni cookie singolo per nome e valore
-                        .reduce( // Inserisco ogni cookie per nome: valore in un oggetto vuoto
-                            (previousValue: any, currentValue: any) => {
-                                previousValue[ decodeURIComponent( currentValue[0].trim() ) ] = decodeURIComponent( currentValue[1].trim() );
-                                return previousValue;
-                            },
-                        {});
-                }
-                
-                // Dichiaro le funzioni per gestire i cookie
-                const getCookie = () => cookie;
-                const setCookie = (name: string, value: string, httpOnly: boolean = true, secure: boolean = true, expires: Date | undefined = undefined, domain: string | undefined = undefined, sameSite: 'Strict' | 'Lax' | 'None' | undefined = undefined): boolean => {
-                    // Inizializzo il valore del cookie con il nome e il valore
-                    let cookieValue = name + '=' + value;
-
-                    // Aggiungo l'attributo Secure
-                    if(secure)
-                        cookieValue += '; Secure';
-
-                    // Aggiungo l'attributo HttpOnly
-                    if(httpOnly)
-                        cookieValue += '; HttpOnly';
-
-                    // Aggiungo l'attributo SameSite
-                    if(sameSite)
-                        cookieValue += '; SameSite=' + sameSite;
-                    
-                    // Aggiungo l'attributo Domain
-                    if(domain !== undefined)
-                        cookieValue += '; Domain=' + domain;
-
-                    // Aggiungo l'attributo Expires
-                    if(expires !== undefined)
-                        cookieValue += '; Expires=' + expires.toUTCString();
-
-                    // Scrivo il cookie sull'header
-                    if(response != undefined) {
-                        response.setHeader('Set-Cookie', cookieValue);
-                        return true;
-                    }
-
-                    return false;
-                }
-
                 // Loggo la richiesta
                 if(this.log)
                     console.log('[' + process.pid + '] HTTP request ' + request.method + ' to "' + url + '"');
@@ -773,12 +769,12 @@ export default class RestApi<T> {
                 // Richiamo l'endpoint e formatto la risposta
                 const result = this.serialize(
                     this.formatResult(
-                        await this.call(request.method, url, body, undefined, undefined, getCookie, setCookie)
+                        await this.call(request.method, url, query, body)
                     )
                 );
                 
                 // Mando la risposta al client
-                response.writeHead(200, undefined, { 'content-type': this.response });
+                response.writeHead(200, undefined, { 'content-type': this.responseType });
                 response.end(result);
 
                 // Esco dalla funzione in quanto la richiesta è stata completata
@@ -786,20 +782,20 @@ export default class RestApi<T> {
             }
 
             // Il server non è in grado di rispondere alla richiesta, lancio un'eccezione
-            throw new RestException('The server could\'t understand the request', 400);
+            throw CannotHandleRequestException
         } catch (exception: any) {
             if(exception instanceof Error) 
                 exception = new RestException(exception.message, 500);
             else if(typeof exception === 'string')
                 exception = new RestException(exception, 500);
             else if(!(exception instanceof RestException))
-                exception = new RestException('500 Internal Server Error', 500);
+                exception = GenericException;
 
             if(exception instanceof RestException) {
                 // Stampo l'errore nella richiesta HTTP
                 let result = await this.serialize(this.formatError(exception));
 
-                response.writeHead(200, undefined, { 'content-type': this.response });
+                response.writeHead(200, undefined, { 'content-type': this.responseType });
                 response.end(result);
             }
         }
@@ -814,21 +810,29 @@ export default class RestApi<T> {
         let message = <WebsocketMessage> this.deserialize(data);
 
         // Normalizzo l'url
-        message.url = message.url.split('?')[0];
-        message.url = message.url.startsWith('/') ? message.url.slice(1) : message.url; // Rimuovo lo slash all'inizio
-        message.url = message.url.endsWith('/') ? message.url : message.url + '/'; // Inserisco lo slash alla fine
-        message.url = (message.url === '/') ? '' : message.url;
+        let url = message.url.split('?')[0];
+        url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
+        url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
+        url = (url === '/') ? '' : url;
         
         // Loggo la richiesta
         if(this.log)
             console.log('[' + process.pid + '] Websocket request ' + message.method + ' to "' + message.url + '"');
+
+        // Divido l'url in due, ottenendo i parametri
+        const rawQuery = message.url.split('?', 2);
+        let query: { [key: string]: any } = {};
+
+        // Se c'è c'è un body definito
+        if(rawQuery && rawQuery.length > 1)
+            query = this.deserialize(Buffer.from(rawQuery[1]), 'x-www-form-urlencoded');
 
         let response = {
             id: message.id, 
             ...(
                 await new Promise<any>(
                     (resolve) => {
-                        this.call(message.method, message.url, message.body, wsData.common, wsData.id).then(
+                        this.call(message.method, message.url, query, message.body, wsData.common).then(
                             (response) => {
                                 resolve(this.formatResult(response));
                             }
@@ -856,28 +860,30 @@ export default class RestApi<T> {
      * @param url L'url della chiamata API
      * @param body Il body passato alla chiamata API
      * @param common L'oggetto da passare in this.common
-     * @param websocketId L'id del websocket
+     * @param id L'id del websocket
      * @param getCookie La funzione da utilizzare per ottenere l'oggetto dei cookie. Disponibile solo per le richieste HTTP.
      * @param setCookie La funzione da utilizzare per impostare un cookie. Disponibile solo per le richieste HTTP.
      * @returns Un oggetto formattato con le funzioni formatResult e formatError
      */
-    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, body: { [key: string]: any } = {}, common: T | undefined = (this.common == undefined) ? undefined : new this.common(), websocketId?: string, getCookie?: () => { [key: string]: string }, setCookie?: (name: string, value: string, httpOnly: boolean, secure: boolean, expires?: Date, domain?: string, sameSite?: 'Strict' | 'Lax' | 'None') => boolean): Promise<any> {
+    protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH',
+                         url: string,
+                         query: { [key: string]: any } = {},
+                         body: { [key: string]: any } = {},
+                         common: T | undefined = (this.common == undefined) ? undefined : new this.common()): Promise<any> {
+        
         // Controllo se l'endpoint esiste
         if(this.urlMap[method] == undefined || this.urlMap[method][url] == undefined)
-            throw new RestException('404 Not Found', 404);
+            throw UrlNotFoundException;
 
         // Trovo la funzione corrispondente al metodo e all'url
         let fnData: EndpointData<T> = this.urlMap[method][url];
 
         // Inizializzo il "this" da utilizzare con la funzione
         const tmpThis: any = {
-            body: Object.freeze(body),
-            websocketId: websocketId,
-            getCookie: getCookie,
-            setCookie: setCookie,
+            query,
+            body,
             api: this,
-            common: common,
-            metadata: {} 
+            common
         }
 
         // Per ogni funzione presente nel controller
@@ -902,50 +908,47 @@ export default class RestApi<T> {
             let fnNames: string[] = fnData.metadata.check != undefined ? fnData.metadata.check.functions : this.authOpt.defaultFnNames;
             let mustHaveConfirmFromAll: boolean = fnData.metadata.check != undefined ? fnData.metadata.check.mustHaveConfirmFromAll : this.authOpt.mustHaveConfirmFromAll;
             
-            // 
+            // Dichiaro il flag per l'autenticazione
             let authenticated: boolean = fnNames.length > 0 ? false : true;
 
-            if(this.authFns != undefined)
-                for(let i=0; i<fnNames.length; i++) {
-                    let fn = this.authFns[fnNames[i]];
-                    let args = this.getArgsFromRequestBody(fn, body);
-                    let result: boolean = await fn.function.apply(tmpThis, args);
+            // Per ogni funzione di autorizzazione
+            for(let i=0; i<fnNames.length; i++) {
+                const fn = this.authFns[fnNames[i]];
+                const args = this.getArgsFromBody(fn, query, body);
+                const result: boolean = await fn.function.apply(tmpThis, args);
 
-                    // Se basta una funzione che sia valida, e la funzione corrente è valida
-                    if(!mustHaveConfirmFromAll && result) {
+                // Se basta una funzione che sia valida, e la funzione corrente è valida
+                if(!mustHaveConfirmFromAll && result) {
+                    // Autenticato
+                    authenticated = true;
+                    break;
+                }
+                
+                // Se servono tutte le funzioni valide
+                if(mustHaveConfirmFromAll) {
+                    // Se la funzione corrente non è valida
+                    if(!result) {
+                        // Non autenticato
+                        authenticated = false;
+                        break;
+                    }
+                    
+                    // Se la funzione corrente è l'ultima
+                    if(fnNames.length - 1 === i) {
                         // Autenticato
                         authenticated = true;
                         break;
                     }
-                    
-                    // Se servono tutte le funzioni valide
-                    if(mustHaveConfirmFromAll) {
-                        // Se la funzione corrente non è valida
-                        if(!result) {
-                            // Non autenticato
-                            authenticated = false;
-                            break;
-                        }
-                        
-                        // Se la funzione corrente è l'ultima
-                        if(fnNames.length - 1 === i) {
-                            // Autenticato
-                            authenticated = true;
-                            break;
-                        }
-                    }
                 }
+            }
             
             // Controllo se l'autenticazione è fallita
             if(!authenticated)
-                throw new RestException('Authentication not valid', 401);
+                throw UnauthorizatedException;
         }
         
         // Estrapolo gli argomenti e richiamo la funzione
-        let args = this.getArgsFromRequestBody(fnData, body);
-        let result = await fnData.function.apply(tmpThis, args);
-
-        return result;
+        return await fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, query, body));
     }
 
     /**
@@ -979,7 +982,7 @@ export default class RestApi<T> {
      * @param contentType Il tipo di contenuto nel buffer
      * @returns L'oggetto, trasposto dal buffer, deserializzato
      */
-    protected deserialize(value: Buffer | ArrayBuffer | Buffer[], contentType: string = this.response): { [key: string]: any } {
+    protected deserialize(value: Buffer | ArrayBuffer | Buffer[], contentType: string = this.responseType): { [key: string]: any } {
         // Se è un array, è per forza di Buffer: lo converto in Buffer
         if(Array.isArray(value))
             value = Buffer.concat(value);
@@ -999,7 +1002,7 @@ export default class RestApi<T> {
                 return formatter.fromBuffer(value);
         }
 
-        throw new RestException('Impossible to understand body', 500);
+        throw CannotDeserializeException;
     }
 
     /**
@@ -1007,7 +1010,7 @@ export default class RestApi<T> {
      * @param value Il valore da formattare
      * @returns Un oggetto con la risposta formattata e il suo content-type
      */
-    protected serialize(value: any, contentType: string = this.response): Buffer | ArrayBuffer | Buffer[] {
+    protected serialize(value: any, contentType: string = this.responseType): Buffer | ArrayBuffer | Buffer[] {
         for(const formatterName in this.formatters) {
             const formatter = this.formatters[formatterName];
 
@@ -1020,7 +1023,7 @@ export default class RestApi<T> {
             }
         }
 
-        throw new RestException('Impossible to serialize response', 400);
+        throw CannotSerializeException;
     }
 
 
@@ -1032,16 +1035,17 @@ export default class RestApi<T> {
      * @returns Un'array di parametri, con il nome, valore di default e tipo
      */
     protected getArgsFromFunction(controller: typeof Controller<T>, fn: Function): Argument[] {
-        let fnSignature: string = fn.toString().split('(', 2)[1].split(')', 2)[0];
-        let types: any = Reflect.getMetadata("design:paramtypes", controller.prototype, fn.name);
+        const fnSignature: string = fn.toString().split('(', 2)[1].split(')', 2)[0];
+        const types: any = Reflect.getMetadata("design:paramtypes", controller.prototype, fn.name);
+        const parametersMetadata = Reflect.getMetadata(parametersSymbol, controller.prototype, fn.name);
 
         //if(types === undefined)
         //    console.warn('Function ' + fn.name + ' in ' + controller.name + ' doesn\'t have parameter types');
 
         return fnSignature.length === 0 ? [] : fnSignature.split(',').map(
             (args, index) => {
-                let splitted: string[] = args.trim().split('=');
-                let type: string = (types == undefined) ?
+                const splitted: string[] = args.trim().split('=');
+                const type: string = (types == undefined) ?
                                    undefined : (
                                                 types[index] == undefined ?
                                                 'null' : (
@@ -1052,7 +1056,12 @@ export default class RestApi<T> {
                                                );
 
                 return {
-                    name: splitted[0].trim(),
+                    name: (parametersMetadata != undefined && parametersMetadata[index] != undefined && parametersMetadata[index].name != undefined) ? 
+                            parametersMetadata[index].name :
+                            splitted[0].trim(),
+                    from: (parametersMetadata != undefined && parametersMetadata[index] != undefined && parametersMetadata[index].from != undefined) ?
+                            parametersMetadata[index].from :
+                            'any',
                     value: eval(splitted[1]?.trim()),
                     hasDefaultValue: splitted[1] != undefined,
                     type: type
@@ -1064,52 +1073,40 @@ export default class RestApi<T> {
     /**
      * Estrapola un'array di parametri per una funzione, da un body
      * @param fnData I dati riguardanti la funzione
+     * @param query L'oggetto "query", ottenuto dall'url, da cui estrapolare i dati
      * @param body Il body da cui estrapolare i dati
      * @returns Restituisce un'array di dati presi dal body, nell'ordine richiesto dalla funzione
      */
-    protected getArgsFromRequestBody(fnData: FunctionData<T>, body: any): Array<any> {
-        // Ottengo gli argomenti, tratti dall'oggetto body
-        let args: Array<any> = [];
+    protected getArgsFromBody(fnData: FunctionData<T>, query: { [key: string]: any }, body: { [key: string]: any }): Array<any> {
+        // Ottengo gli argomenti, tratti dal body e dalla query
+        const args: Array<any> = [];
     
         // Se ci sono dei parametri e la funzione necessita di argomenti, li parso
         if(fnData.arguments.length > 0 && body !== undefined)
             fnData.arguments.forEach(
                 (arg: Argument) => {
                     // Se è presente tra i parametri della richiesta, lo inserisco
-                    if(arg.name in body) {
-                        let varInBody: any = body[arg.name];
-                        let typeOfVar: 'string' | 'number' | 'bigint' | 'boolean' | 'symbol' | 'undefined' | 'object' | 'function' = typeof varInBody;
-
-                        if(arg.type != undefined && ((['string', 'boolean', 'number'].includes(typeOfVar) && arg.type != typeOfVar) || (arg.type == 'array' && !Array.isArray(varInBody))))
-                            throw new RestException('Parameter ' + arg.name + ' don\'t match type');
-                        
-                        /*
-                        try {
-                            varInBody = Reflect.construct(eval(arg.type), varInBody);
-                        } catch (exception) {
-                            throw new RestError('Parameter ' + arg.name + ' don\'t match type: forced cast throw error');
-                        }
-                        */
-                       
-                        args.push(varInBody);
+                    if((arg.from === 'query' || arg.from === 'any') && arg.name in query) {
+                        args.push(query[arg.name]);
+                    } else if((arg.from === 'body' || arg.from === 'any') && arg.name in body) {
+                        args.push(body[arg.name]);
                     } else {
                         // Altrimenti controllo se ha un valore di dafault
                         if(arg.hasDefaultValue)
                             args.push(arg.defaultValue);
                         else {
                             // Non c'è un parametro richiesto, lancio un'eccezione
-                            throw new RestException('Parameter ' + arg.name + ' missing', 400);
+                            throw MissingParameterException;
                         }
                     }
                 }
             );
         else
             // Se non ci sono parametri, controllo se c'è almeno un'argomento obbligatorio
-            if(fnData.needAtLeastOneArgument) {
+            if(fnData.needAtLeastOneArgument)
                 // Mancano degli argomenti, lancio un'eccezione
-                throw new RestException('Missing parameters', 400);
-            }
-
+                throw MissingParameterException;
+            
         return args;
     }
 

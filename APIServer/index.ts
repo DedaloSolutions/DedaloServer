@@ -20,6 +20,8 @@ import Put from './decorators/Endpoint/Put';
 import Delete from './decorators/Endpoint/Delete';
 import Patch from './decorators/Endpoint/Patch';
 
+import FromQuery from './decorators/Parameters/FromQuery';
+
 import AuthCheck from './decorators/Auth/AuthCheck';
 import NoAuthCheck from './decorators/Auth/NoAuthCheck';
 
@@ -29,4 +31,5 @@ export { RestApi, Controller, RestException }
 export { Argument, ClusterMessage, ClusterResponse, RestOptions as ConstructorRestOptions, EndpointData, FunctionData, WebsocketData, WebsocketMessage }
 export { Url }
 export { Get, Post, Put, Delete, Patch }
+export { FromQuery }
 export { AuthCheck, NoAuthCheck }
