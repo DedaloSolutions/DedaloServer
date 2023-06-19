@@ -5,7 +5,7 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Avvia Debug",
+            "name": "Debug",
             "type": "node",
             "request": "launch",
             "args": [
@@ -14,6 +14,19 @@
             "runtimeArgs": [
                 "-r",
                 "ts-node/register"
+            ],
+            "cwd": "${workspaceRoot}",
+            "internalConsoleOptions": "openOnSessionStart"
+        },
+        {
+            "name": "Debug with Nodemon",
+            "type": "node",
+            "request": "launch",
+            "args": [
+                "src/index.ts"
+            ],
+            "runtimeArgs": [
+                "${workspaceFolder}/node_modules/nodemon/bin/nodemon.js",
             ],
             "cwd": "${workspaceRoot}",
             "internalConsoleOptions": "openOnSessionStart"
