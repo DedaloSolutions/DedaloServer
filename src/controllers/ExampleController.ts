@@ -1,4 +1,4 @@
-import { Controller, Url, Post, Patch, Get, FromQuery } from "../../APIServer";
+import { Controller, Url, Post, Patch, Get, FromQuery, File } from "../../APIServer";
 import { Common } from '../common';
 import fs from 'fs';
 
@@ -6,13 +6,12 @@ import fs from 'fs';
 export class ExampleController extends Controller<Common> {
     
     @Post('/')
-    public async index() {
-        //fs.writeFileSync('C:\\Users\\Elia\\Desktop\\image.jpg', file.data);
+    public async index(file: File) {
+        this.protocolOptions.formatResult = (value: any) => value;
+        this.protocolOptions.toBuffer = (value: any) => Buffer.from(value);
+        this.protocolOptions.contentType = file["content-type"];
 
-        return {
-            query: this.query,
-            body: this.body
-        }
+        return file.data;
     }
 
     @Patch('/')

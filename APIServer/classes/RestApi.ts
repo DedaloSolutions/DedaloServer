@@ -180,7 +180,7 @@ export default class RestApi<T> {
                     if(info.name.endsWith('[]')) {
                         // Rimuovo i "[]"
                         info.name = info.name.substring(0, info.name.length - 2);
-                        
+
                         // Mi assicuro che l'array in "fields" sia inizializzato
                         if(fields[info.name] == undefined)
                             fields[info.name] = [];
@@ -875,22 +875,18 @@ export default class RestApi<T> {
                     console.log('[' + process.pid + '] HTTP request ' + request.method + ' to "' + url + '"');
 
                 // Richiamo l'endpoint e formatto la risposta
-                const result = this.serialize(
-                    this.formatResult(
-                        await this.call(request.method, url, query, body)
-                    )
-                );
+                const result = await this.call(request.method, url, query, body);
                 
                 // Mando la risposta al client
-                response.writeHead(200, undefined, { 'content-type': this.responseType });
-                response.end(result);
+                response.writeHead(result.status, undefined, { 'content-type': result.contentType });
+                response.end(result.content);
 
                 // Esco dalla funzione in quanto la richiesta è stata completata
                 return;
             }
 
             // Il server non è in grado di rispondere alla richiesta, lancio un'eccezione
-            throw CannotHandleRequestException
+            throw CannotHandleRequestException;
         } catch (exception: any) {
             if(exception instanceof Error) 
                 exception = new RestException(exception.message, 500);
@@ -942,13 +938,10 @@ export default class RestApi<T> {
                     (resolve) => {
                         this.call(message.method, message.url, query, message.body, wsData.common).then(
                             (response) => {
+                                // TODO: Da aggiornare
                                 resolve(this.formatResult(response));
                             }
-                        ).catch(
-                            (error) => {
-                                resolve(this.formatError(error));
-                            }
-                        )
+                        );
                     }
                 )
             )
@@ -977,89 +970,156 @@ export default class RestApi<T> {
                          url: string,
                          query: { [key: string]: any } = {},
                          body: { [key: string]: any } = {},
-                         common?: T): Promise<any> {
+                         common?: T): Promise<{ status: number, contentType: string, content: Buffer }> {
         
-        // Controllo se l'endpoint esiste
-        if(this.urlMap[method] == undefined || this.urlMap[method][url] == undefined)
-            throw UrlNotFoundException;
+        try {
+            // Controllo se l'endpoint esiste
+            if(this.urlMap[method] == undefined || this.urlMap[method][url] == undefined)
+                throw UrlNotFoundException;
 
-        // Trovo la funzione corrispondente al metodo e all'url
-        let fnData: EndpointData<T> = this.urlMap[method][url];
+            // Trovo la funzione corrispondente al metodo e all'url
+            let fnData: EndpointData<T> = this.urlMap[method][url];
 
-        // Mi assicuro che "common" sia inizializzato
-        common = (this.common == undefined) ? undefined : new this.common();
+            // Mi assicuro che "common" sia inizializzato
+            common = (this.common == undefined) ? undefined : new this.common();
 
-        // Inizializzo il "this" da utilizzare con la funzione
-        const tmpThis: any = {
-            api: this,
-            query,
-            body,
-            common
-        }
+            // Inizializzo il "this" da utilizzare con la funzione
+            const tmpThis: any = {
+                api: this,
+                query,
+                body,
+                common,
 
-        // Per ogni funzione presente nel controller
-        Object.getOwnPropertyNames(fnData.controller.prototype).filter(
-            (name) => {
-                return name !== 'constructor' &&
-                        typeof (<any> fnData.controller.prototype)[name] === "function" && 
-                        !(<any> fnData.controller.prototype)[name].isStatic;
-            }
-        ).forEach(
-            (fnName) => {
-                // Inserisco una "funzione proxy" per richiamare la funzione presente con lo stesso this
-                tmpThis[fnName] = (...args: any) => {
-                    return (<any> fnData.controller.prototype)[fnName].apply(tmpThis, args);
+                protocolOptions: {
+                    toBuffer: this.formatters[this.responseType].toBuffer,
+                    formatResult: this.formatResult,
+                    formatError: this.formatError,
+
+                    contentType: this.responseType
                 }
             }
-        );
 
-        // Controllo se la funzione attuale contiene funzioni di autorizzazione
-        if(fnData.metadata.check != undefined || this.authOpt.defaultFnNames.length > 0) {
-            // Estrapolo le funzioni da richiamare e "mustHaveConfirmFromAll"
-            let fnNames: string[] = fnData.metadata.check != undefined ? fnData.metadata.check.functions : this.authOpt.defaultFnNames;
-            let mustHaveConfirmFromAll: boolean = fnData.metadata.check != undefined ? fnData.metadata.check.mustHaveConfirmFromAll : this.authOpt.mustHaveConfirmFromAll;
-            
-            // Dichiaro il flag per l'autenticazione
-            let authenticated: boolean = fnNames.length > 0 ? false : true;
-
-            // Per ogni funzione di autorizzazione
-            for(let i=0; i<fnNames.length; i++) {
-                const fn = this.authFns[fnNames[i]];
-                const args = this.getArgsFromBody(fn, query, body);
-                const result: boolean = await fn.function.apply(tmpThis, args);
-
-                // Se basta una funzione che sia valida, e la funzione corrente è valida
-                if(!mustHaveConfirmFromAll && result) {
-                    // Autenticato
-                    authenticated = true;
-                    break;
+            // Per ogni funzione presente nel controller
+            Object.getOwnPropertyNames(fnData.controller.prototype).filter(
+                (name) => {
+                    return name !== 'constructor' &&
+                            typeof (<any> fnData.controller.prototype)[name] === "function" && 
+                            !(<any> fnData.controller.prototype)[name].isStatic;
                 }
-                
-                // Se servono tutte le funzioni valide
-                if(mustHaveConfirmFromAll) {
-                    // Se la funzione corrente non è valida
-                    if(!result) {
-                        // Non autenticato
-                        authenticated = false;
-                        break;
+            ).forEach(
+                (fnName) => {
+                    // Inserisco una "funzione proxy" per richiamare la funzione presente con lo stesso this
+                    tmpThis[fnName] = (...args: any) => {
+                        return (<any> fnData.controller.prototype)[fnName].apply(tmpThis, args);
                     }
-                    
-                    // Se la funzione corrente è l'ultima
-                    if(fnNames.length - 1 === i) {
+                }
+            );
+
+            // Controllo se la funzione attuale contiene funzioni di autorizzazione
+            if(fnData.metadata.check != undefined || this.authOpt.defaultFnNames.length > 0) {
+                // Estrapolo le funzioni da richiamare e "mustHaveConfirmFromAll"
+                let fnNames: string[] = fnData.metadata.check != undefined ? fnData.metadata.check.functions : this.authOpt.defaultFnNames;
+                let mustHaveConfirmFromAll: boolean = fnData.metadata.check != undefined ? fnData.metadata.check.mustHaveConfirmFromAll : this.authOpt.mustHaveConfirmFromAll;
+                
+                // Dichiaro il flag per l'autenticazione
+                let authenticated: boolean = fnNames.length > 0 ? false : true;
+
+                // Per ogni funzione di autorizzazione
+                for(let i=0; i<fnNames.length; i++) {
+                    const fn = this.authFns[fnNames[i]];
+                    const args = this.getArgsFromBody(fn, query, body);
+                    const result: boolean = await fn.function.apply(tmpThis, args);
+
+                    // Se basta una funzione che sia valida, e la funzione corrente è valida
+                    if(!mustHaveConfirmFromAll && result) {
                         // Autenticato
                         authenticated = true;
                         break;
                     }
+                    
+                    // Se servono tutte le funzioni valide
+                    if(mustHaveConfirmFromAll) {
+                        // Se la funzione corrente non è valida
+                        if(!result) {
+                            // Non autenticato
+                            authenticated = false;
+                            break;
+                        }
+                        
+                        // Se la funzione corrente è l'ultima
+                        if(fnNames.length - 1 === i) {
+                            // Autenticato
+                            authenticated = true;
+                            break;
+                        }
+                    }
                 }
+                
+                // Controllo se l'autenticazione è fallita
+                if(!authenticated)
+                    throw UnauthorizatedException;
             }
             
-            // Controllo se l'autenticazione è fallita
-            if(!authenticated)
-                throw UnauthorizatedException;
+            try {
+                // Estrapolo gli argomenti e richiamo la funzione
+                const result = await fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, query, body));
+
+                // Controllo ci sia una funzione di formattazione e un contentType
+                if(tmpThis.protocolOptions.contentType == undefined || tmpThis.protocolOptions.toBuffer == undefined)
+                    throw CannotSerializeException;
+
+                // Formatto il contenuto
+                const content = await tmpThis.protocolOptions.toBuffer(tmpThis.protocolOptions.formatResult(result));
+
+                // Lo restituisco
+                return {
+                    status: 200,
+                    contentType: tmpThis.contentType,
+                    content
+                };
+            } catch (exception: any) {
+                // Se è un'eccezione delle API
+                if(exception instanceof RestException) {
+                    // Stampo l'errore nella richiesta HTTP
+                    const content = await this.serialize(this.formatError(exception));
+
+                    return {
+                        status: exception.getResponseCode(),
+                        contentType: this.responseType,
+                        content
+                    };
+                } else
+                    throw exception;
+            }
+
+            
+        } catch (exception: any) {
+            if(exception instanceof Error) 
+                exception = new RestException(exception.message, 500);
+            else if(typeof exception === 'string')
+                exception = new RestException(exception, 500);
+            else if(!(exception instanceof RestException))
+                exception = GenericException;
+
+            if(exception instanceof RestException) {
+                // Stampo l'errore nella richiesta HTTP
+                let result = await this.serialize(this.formatError(exception));
+
+                return {
+                    status: exception.getResponseCode(),
+                    contentType: this.responseType,
+                    content: result
+                };
+            }
+
+            
+            // Fa stare tranquillo il compilatore
+            return {
+                status: 418,
+                contentType: 'Im a Teapot',
+                content: Buffer.from('April fools')
+            }
         }
-        
-        // Estrapolo gli argomenti e richiamo la funzione
-        return await fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, query, body));
     }
 
     /**
@@ -1068,7 +1128,7 @@ export default class RestApi<T> {
      * @returns Un oggetto da restituire come risposta alla chiamata API
      */
     protected formatResult(obj: any): any {
-        return { result: obj }
+        return { result: obj };
     }
 
     /**
@@ -1118,7 +1178,7 @@ export default class RestApi<T> {
      * @param value Il valore da formattare
      * @returns Un oggetto con la risposta formattata e il suo content-type
      */
-    protected serialize(value: any, contentType: string = this.responseType): Buffer | ArrayBuffer | Buffer[] {
+    protected serialize(value: any, contentType: string = this.responseType): Buffer {
         for(const formatterName in this.formatters) {
             const formatter = this.formatters[formatterName];
 
