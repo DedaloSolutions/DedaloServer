@@ -49,7 +49,7 @@ export default class RestApi<T> {
         formatError: (error: RestException) => any
     } = {
         responseType: 'application/json', // Il tipo di risposta da restituire 
-        formatResult: (value: any) => { result: value }, // Il formattatore di risultato
+        formatResult: (value: any) => { return { result: value } }, // Il formattatore di risultato
         formatError: (error) => error.toJSON() // Il formattatore di errore
     }
 
@@ -640,7 +640,7 @@ export default class RestApi<T> {
                 }
     
                 // Genero un ID univoco per il websocket
-                do {
+                while(true) {
                     wsData.id = RestApi.generateId();
     
                     if(wsData.id !== 'broadcast') {
@@ -652,29 +652,35 @@ export default class RestApi<T> {
                                 while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
                                     messageId = RestApi.generateId();
                                 
-                                // Inizializzo il messaggio
-                                const message: ClusterMessage = {
-                                    type: 'message',
-                                    id: messageId!,
-                                    event: 'IS_ID_AVAILABLE',
-                                    data: { id: wsData.id }
+                                // Se il cluster è abilitato e sono un processo figlio
+                                if(this.clusterOpt.enabled) {
+                                    // Inizializzo il messaggio
+                                    const message: ClusterMessage = {
+                                        type: 'message',
+                                        id: messageId!,
+                                        event: 'IS_ID_AVAILABLE',
+                                        data: { id: wsData.id }
+                                    }
+
+                                    // Aggiungo il messaggio all'array
+                                    this.clusterMessages.push({
+                                        ...message,
+                                        resolve: resolve
+                                    });
+
+                                    // Mando il messaggio al processo principale
+                                    process.send!(message);
+                                } else {
+                                    if(!this.websocketClients.some(_wsData => _wsData.id === wsData.id))
+                                        resolve(true);
                                 }
-
-                                // Aggiungo il messaggio all'array
-                                this.clusterMessages.push({
-                                    ...message,
-                                    resolve: resolve
-                                });
-
-                                // Mando il messaggio al processo principale
-                                process.send!(message);
                             }
                         );
 
                         if(isAvailable)
                             break;
                     }
-                } while(wsData.id == 'broadcast' || this.websocketClients.find(ws => ws.id === wsData.id) != undefined);
+                };
                 
                 // Aggiungo le informazioni relative al websocket nell'array
                 this.websocketClients.push(wsData);
@@ -891,12 +897,15 @@ export default class RestApi<T> {
                 if(this.log)
                     console.log('[' + process.pid + '] HTTP request ' + request.method + ' to "' + url + '"');
 
-                // Richiamo l'endpoint e formatto la risposta
+                // Richiamo l'endpoint 
                 const result = await this.call(request.method, url, query, body);
                 
+                // Serializzo il contenuto
+                const content = this.serialize(result.content, result.contentType);
+
                 // Mando la risposta al client
                 response.writeHead(result.status, undefined, { 'content-type': result.contentType });
-                response.end(result.content);
+                response.end(content);
 
                 // Esco dalla funzione in quanto la richiesta è stata completata
                 return;
@@ -922,14 +931,34 @@ export default class RestApi<T> {
         }
     }
 
+    websocketBoundary = '\r\n';
     /**
      * Gestire una richiesta websocket
      * @param wsData I dati correlati al websocket che esegue la richiesta
      * @param data I dati della richiesta
      */
     protected async handleWS(wsData: WebsocketData<T>, data: Buffer | ArrayBuffer | Buffer[]): Promise<void> {
-        const message = <WebsocketMessage> this.deserialize(Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data));
+        // Ottengo il buffer in arrivo
+        const buffer = ((Array.isArray(data)) ? Buffer.concat(data) : ((data instanceof ArrayBuffer) ? Buffer.from(data) : data))
+        
+        // Lo trasformo in stringa e lo divido
+        const splittedMessage = buffer.toString().split(this.websocketBoundary);
 
+        // Estrapolo le informazioni a me necessarie
+        const message = {
+            id: splittedMessage[0],
+            method: splittedMessage[1],
+            url: splittedMessage[2]
+        }
+
+        // Estrapolo il buffer del body
+        const bodyBuffer = buffer.slice(message.id.length +     this.websocketBoundary.length +
+                                        message.method.length + this.websocketBoundary.length +
+                                        message.url.length +    (this.websocketBoundary.length * 2));
+
+        // Converto il body
+        const body = this.deserialize(bodyBuffer);
+        
         // Normalizzo l'url
         let url = message.url.split('?')[0];
         url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
@@ -944,28 +973,23 @@ export default class RestApi<T> {
         const rawQuery = message.url.split('?', 2);
         let query: { [key: string]: any } = {};
 
-        // Se c'è c'è un body definito
+        // Se c'è c'è una query definita
         if(rawQuery && rawQuery.length > 1)
             query = this.deserialize(Buffer.from(rawQuery[1]), 'x-www-form-urlencoded');
 
-        const response = {
-            id: message.id, 
-            ...(
-                await new Promise<any>(
-                    (resolve) => {
-                        this.call(message.method, message.url, query, message.body, wsData.common).then(
-                            (response) => {
-                                // TODO: Da aggiornare
-                                resolve(this.protocol.formatResult(response));
-                            }
-                        );
-                    }
-                )
-            )
-        }
+        if(message.method != 'GET' && message.method !== 'POST' && message.method !== 'PUT' && message.method !== 'PATCH' && message.method !== 'DELETE')
+            throw new RestException(''); // TODO: Aggiungere try and catch
 
-        const result = this.serialize(response);
-        wsData.ws.send(result);
+        // Richiamo la funzione
+        const result = await this.call(message.method, url, query, body, wsData.common)
+
+        // Inizializzo il messaggio
+        const headerBuffer = Buffer.from(message.id +         this.websocketBoundary +
+                                         result.contentType + this.websocketBoundary +
+                                         result.status +      this.websocketBoundary + this.websocketBoundary);
+
+        const content = Buffer.concat([ headerBuffer, result.content ]);
+        wsData.ws.send(content);
     }
 
 
@@ -1079,20 +1103,20 @@ export default class RestApi<T> {
                 // Estrapolo gli argomenti e richiamo la funzione
                 const result = await fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, query, body));
 
-                // Formatto il contenuto
-                const content = await this.serialize(tmpThis.protocol.formatResult(result), tmpThis.protocol.contentType);
+                // Formatto e serializzo il contenuto
+                const content = this.serialize(tmpThis.protocol.formatResult(result), tmpThis.protocol.contentType);
 
                 // Lo restituisco
                 return {
                     status: 200,
-                    contentType: tmpThis.contentType,
+                    contentType: tmpThis.protocol.contentType,
                     content
                 };
             } catch (exception: any) {
                 // Se è un'eccezione delle API
                 if(exception instanceof RestException) {
                     // Stampo l'errore nella richiesta HTTP
-                    const content = await this.serialize(tmpThis.protocol.formatError(exception));
+                    const content = this.serialize(tmpThis.protocol.formatError(exception), this.protocol.responseType);
 
                     return {
                         status: exception.getResponseCode(),
@@ -1112,12 +1136,12 @@ export default class RestApi<T> {
 
             if(exception instanceof RestException) {
                 // Stampo l'errore nella richiesta HTTP
-                let result = await this.serialize(this.protocol.formatError(exception));
+                const content = this.serialize(this.protocol.formatError(exception), this.protocol.responseType);
 
                 return {
                     status: exception.getResponseCode(),
                     contentType: this.protocol.responseType,
-                    content: result
+                    content
                 };
             }
 
@@ -1349,7 +1373,15 @@ export default class RestApi<T> {
         if(!Array.isArray(id) && id !== 'broadcast')
             id = [ id ];
             
-        const buffer: Buffer | ArrayBuffer | Buffer[] = await this.serialize({ event: event, data: data });
+        // Inizializzo l'header
+        const responseType = this.protocol.responseType;
+
+        const headerBuffer = Buffer.from('' + this.websocketBoundary + // Id
+                                         responseType + this.websocketBoundary + // Tipo di contenuto
+                                         event +        this.websocketBoundary + this.websocketBoundary); // Nome Evento
+
+        // Converto i dati in buffer
+        const buffer: Buffer = Buffer.concat([ headerBuffer, await this.serialize(data) ]);
         
         for(const wsData of this.websocketClients)
             if(id === 'broadcast' || id.includes(wsData.id))

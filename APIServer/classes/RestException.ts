@@ -32,8 +32,7 @@ export default class RestException {
     toJSON() {
         return {
             message: this.getMessage(),
-            field: this.getField(),
-            responseCode: this.getResponseCode()
+            field: this.getField()
         }
     }
 }

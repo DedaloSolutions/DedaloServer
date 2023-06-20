@@ -4,17 +4,58 @@ import { WebsocketData } from '../interfaces/WebsocketData';
 import { WebsocketResponse } from '../interfaces/WebsocketResponse';
 import { WebsocketError } from '../interfaces/WebsocketError';
 import { ApiClientOptions } from '../interfaces/ApiClientOptions';
+import Formatters from '../interfaces/Formatter';
 
 
 export abstract class ApiClient {
   protected readonly useSecureConnection: boolean;                           // Indica se usare una connessione sicura (https, wss) o meno (http, ws)
   protected readonly domain: string;                                         // Indica il dominio da utilizzare per la connessione
-  protected readonly prefixApi: string;                                      // Indica il prefisso da aggiungere alle richieste API
-  protected readonly contentType: 'json' | 'bson';                           // Indica che tipo di protocollo seguire; dev'essere coerente con le API
-
+  protected readonly prefixApi: string = '/';                                // Indica il prefisso da aggiungere alle richieste API
+  protected readonly contentType: string = 'application/json';               // Indica che tipo di protocollo seguire; dev'essere coerente con le API
+  
   private readonly log: boolean = true;                                      // Indica se stampare dei messaggi informativi a console
+  private readonly websocketBoundary: string = '\r\n';
   private readonly reconnectTimeout: number = 5;                             // Indica il numero di secondi da attendere prima di tentare una nuova connessione,
   private readonly trashMessageTimeout: number = 10000;                      // Indica il numero di ms da attendere prima di sollevare un'eccezione timeout
+
+  // Tutti i formattatori disponibili
+  protected readonly formatters: Formatters = {
+    'application/json': {
+      fromBuffer: (value) => {
+        return JSON.parse(value.toString());
+      },
+      toBuffer: (value: any) => {
+        return Buffer.from(JSON.stringify(value));
+      }
+    },
+    'application/bson': {
+      fromBuffer: async (value) => {
+        /*
+        if(value instanceof Blob) {
+          value = await new Promise(
+            (resolve) => {
+              var fileReader = new FileReader();
+  
+              fileReader.onload = (event) => {
+                resolve(event.target!.result);
+              };
+  
+              fileReader.readAsArrayBuffer(value);
+            }
+          )
+        }
+        */
+  
+        return BSON.deserialize(value);
+      },
+      toBuffer: (value) => {
+        // Buffer.from non c'era
+        return Buffer.from(
+          BSON.serialize(value).buffer
+        );
+      }
+    }
+  }
 
   private wsConnected: boolean = false;                                      // Indica se il websocket è connesso o meno
   private wsClosed: boolean = false;                                         // Indica se il websocket è chiuso definitivamente, ovvero se la classe è stata decostruita
@@ -33,9 +74,9 @@ export abstract class ApiClient {
   constructor(options: ApiClientOptions) {
     this.useSecureConnection = options.useSecureConnection;
     this.domain = options.domain;
-    this.prefixApi = options.prefixApi == undefined ? '/' : options.prefixApi;
-    this.contentType = options.contentType == undefined ? 'json' : options.contentType;
-    this.wsFirstAttempt = options.useWebsocket == undefined ? false : !options.useWebsocket
+    this.prefixApi = options.prefixApi == undefined ? this.prefixApi : options.prefixApi;
+    this.contentType = options.contentType == undefined ? this.contentType : options.contentType;
+    this.wsFirstAttempt = options.useWebsocket == undefined ? this.wsFirstAttempt : !options.useWebsocket
   }
 
   /**
@@ -70,7 +111,7 @@ export abstract class ApiClient {
           body = {};
 
         // Normalizzo l'url
-        url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
+        url = this.prefixApi + url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
         url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
         url = (url === '/') ? '' : url;
 
@@ -93,7 +134,7 @@ export abstract class ApiClient {
           // Richiamo la funzione per ottenere la risposta
           this.http(method, url, body).then(
             (response) => {
-              resolve(response.result);
+              resolve(response);
             }
           ).catch(
             (error) => {
@@ -116,9 +157,8 @@ export abstract class ApiClient {
           do {
               id = '';
       
-              for (let i=0; i<20; i++) {
+              for (let i=0; i<20; i++)
                   id += characters.charAt(Math.floor(Math.random() * characters.length));
-              }
           } while(this.wsMessages.find(ws => ws.message.id === id) != undefined);
           
           // Dichiaro la funzione per il cleanup
@@ -127,10 +167,10 @@ export abstract class ApiClient {
           // Costruisco l'oggetto per il messaggio
           let wsData: WebsocketData = {
             message: {
-              id: id,
-              method: method,
-              url: this.prefixApi + url,
-              body: body
+              id,
+              method,
+              url,
+              body
             },
             resolve: (obj: WebsocketResponse) => {
               if(cleanupMessage != undefined)
@@ -170,8 +210,13 @@ export abstract class ApiClient {
             this.wsMessages.splice(this.wsMessages.findIndex(wsData => wsData.message.id == wsData.message.id), 1);
           }
           
+          // Costruisco l'header
+          const bufferHeader: Buffer = Buffer.from(id +      this.websocketBoundary +
+                                                   method +  this.websocketBoundary +
+                                                   url +     this.websocketBoundary + this.websocketBoundary);
+
           // Scrivo il messaggio su websocket
-          this.sendWebsocket(await this.serialize(wsData.message));
+          this.sendWebsocket(Buffer.concat([bufferHeader, await this.serialize(wsData.message)]));
         }
       }
     );
@@ -220,19 +265,29 @@ export abstract class ApiClient {
   }
 
 
-
   /**
-   * Serializza un oggetto, ovvero trasforma un oggetto in stringa o Buffer,
+   * Serializza un oggetto
    * a seconda del contentType della classe
-   * @return La stringa rappresentante l'oggetto, se il contentType è json; altrimenti il Buffer
+   * @return Il buffer rappresentante l'oggetto
    */
-  protected async serialize(obj: any): Promise<any> {
-    switch(this.contentType) {
-      case 'json':
-        return JSON.stringify(obj);
+  protected async serialize(value: any, contentType: string = this.contentType): Promise<Buffer> {
+    for(const formatterName in this.formatters) {
+      const formatter = this.formatters[formatterName];
 
-      case 'bson':
-        return BSON.serialize(obj).buffer;
+      if((formatter.check != undefined && formatter.check(contentType)) || formatterName === contentType) {
+          if(formatter.toBuffer == undefined)
+              break;
+          
+          // Restituisco il valore restituito
+          return formatter.toBuffer(value);
+      }
+    }
+
+    // Di default tento di convertire il value in Buffer
+    try {
+        return (value instanceof Buffer) ? value : Buffer.from(value);
+    } catch (exception) {
+        throw new RestException({ message: 'Cannot serialize exception', responseCode: 500 });
     }
   }
 
@@ -242,31 +297,24 @@ export abstract class ApiClient {
    * @param obj L'oggetto ricevuto dal server da deserializzare
    * @return L'oggetto ricevuto dal server deserializzato
    */
-  protected async deserialize(obj: string): Promise<any>
-  protected async deserialize(obj: ArrayBuffer): Promise<BSON.Document>
-  protected async deserialize(obj: Blob): Promise<BSON.Document>
-  protected async deserialize(obj: any): Promise<any> {
-    switch(this.contentType) {
-      case 'json':
-        return JSON.parse(obj);
+  protected async deserialize(value: Buffer, contentType: string = this.contentType): Promise<any> {
+    // Se è un array, è per forza di Buffer: lo converto in Buffer
+    if(Array.isArray(value))
+      value = Buffer.concat(value);
 
-      case 'bson':
-        if(obj instanceof Blob) {
-          obj = await new Promise(
-            (resolve) => {
-              var fileReader = new FileReader();
-  
-              fileReader.onload = (event) => {
-                resolve(event.target!.result);
-              };
-  
-              fileReader.readAsArrayBuffer(obj);
-            }
-          )
-        }
-  
-        return BSON.deserialize(obj);
+    // Se non sono presenti byte nel Buffer, restituisco un oggetto vuoto
+    if((value instanceof Buffer && value.length === 0) || value.byteLength === 0)
+      return {};
+
+    for(const formatterName in this.formatters) {
+        const formatter = this.formatters[formatterName];
+
+        if((formatter.check != undefined && formatter.check(contentType)) || formatterName === contentType)
+            // Restituisco il valore restituito
+            return await formatter.fromBuffer((value instanceof ArrayBuffer) ? Buffer.from(value) : value, contentType);
     }
+
+    throw new RestException({ message: 'Cannot deserialize exception', responseCode: 500 });
   }
   
 
@@ -287,15 +335,43 @@ export abstract class ApiClient {
    * Funzione da richiamare all'arrivo di un nuovo messaggio dal websocket
    * @param data I dati arrivati dal websocket
    */
-  protected async websocketMessage(data: any): Promise<void> {
-    // Deserializzo la risposta in WebsocketResponse
-    let response: WebsocketResponse = <WebsocketResponse> await this.deserialize(data);
+  protected async websocketMessage(data: string | Buffer | ArrayBuffer | Buffer[]): Promise<void> {
+    // Converto tutti i possibili tipi in buffer
+    if(Array.isArray(data))
+      data = Buffer.concat(data);
+
+    if(data instanceof ArrayBuffer)
+      data = Buffer.from(data);
+
+    if(!(data instanceof ArrayBuffer))
+      data = Buffer.from(data);
     
+    // Casto forzatamente in buffer
+    const buffer = data as Buffer;
+
+    // Lo trasformo in stringa e lo divido
+    const splittedResponse = buffer.toString().split(this.websocketBoundary);
+
+    const response = {
+      id: splittedResponse[0],
+      contentType: splittedResponse[1]
+    }
+    
+    // Estrapolo il buffer del contenuto
+    const contentBuffer = buffer.slice(splittedResponse[0].length + this.websocketBoundary.length +
+                                       splittedResponse[1].length + this.websocketBoundary.length +
+                                       splittedResponse[2].length + (this.websocketBoundary.length * 2));
+
+    // Converto il body
+    const content = await this.deserialize(contentBuffer, response.contentType);
+
     // Se non c'è nessun id, si tratta di un evento
-    if(response.id == undefined) {
-      if(this.callbacks[response.event] != undefined)
-        for(const callback of this.callbacks[response.event])
-          callback(response.data, response.event);
+    if(response.id.length === 0) {
+      const eventName: string = splittedResponse[2];
+
+      if(this.callbacks[eventName] != undefined)
+        for(const callback of this.callbacks[eventName])
+          callback(content, eventName);
 
       return;
     }
@@ -308,10 +384,12 @@ export abstract class ApiClient {
       return;
     
     // Controllo se c'è un risultato o un errore e richiamo la funzione relativa della promise
-    if(response.result != undefined)
-      wsData.resolve(response.result);
-    else
-      wsData.reject(new RestException(response.error));
+    const status = Number.parseInt(splittedResponse[2]);
+
+    if(status === 200) {
+      wsData.resolve(content);
+    } else
+      wsData.reject(new RestException({ ...content, responseCode: status }));
   }
 
   /**
@@ -378,7 +456,7 @@ export abstract class ApiClient {
    * Invia dei dati sul websocket
    * @param data I dati da inviare
    */
-  protected abstract sendWebsocket(data: any): void;
+  protected abstract sendWebsocket(data: Buffer | ArrayBuffer | Buffer[]): void;
 
   /**
    * Connette il websocket. Tutti gli eventi del websocket devono essere collegati ai relativi handler qui.

@@ -1,6 +1,5 @@
-import { Controller, Url, Post, Patch, Get, FromQuery, File } from "../../APIServer";
+import { Controller, Url, Post, Patch, Get, FromQuery, File, RestException } from "../../APIServer";
 import { Common } from '../common';
-import fs from 'fs';
 
 @Url('/')
 export class ExampleController extends Controller<Common> {
@@ -10,6 +9,10 @@ export class ExampleController extends Controller<Common> {
         this.protocol.formatResult = (value: any) => value;
         this.protocol.contentType = file["content-type"];
         return file.data;
+
+        //throw new RestException('Errore', 500);
+
+        return 'Hello world!';
     }
 
     @Patch('/')
