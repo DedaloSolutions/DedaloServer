@@ -1,11 +1,14 @@
-import { Controller, Url, Patch, Get, FromQuery } from "../../APIServer";
+import { Controller, Url, Post, Patch, Get, FromQuery } from "../../APIServer";
 import { Common } from '../common';
+import fs from 'fs';
 
 @Url('/')
 export class ExampleController extends Controller<Common> {
     
-    @Get('/')
-    public async index(@FromQuery() test: string) {
+    @Post('/')
+    public async index() {
+        //fs.writeFileSync('C:\\Users\\Elia\\Desktop\\image.jpg', file.data);
+
         return {
             query: this.query,
             body: this.body

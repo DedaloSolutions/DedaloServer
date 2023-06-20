@@ -7,7 +7,8 @@ import { ClusterMessage } from './interfaces/ClusterMessage';
 import { ClusterResponse } from './interfaces/ClusterResponse';
 import RestOptions from './interfaces/RestOptions';
 import EndpointData from './interfaces/EndpointData';
-import Formatters from './interfaces/Formatter';
+import File from './interfaces/File';
+import Formatter from './interfaces/Formatter';
 import FunctionData from './interfaces/FunctionData';
 import WebsocketData from './interfaces/WebsocketData';
 import WebsocketMessage from './interfaces/WebsocketMessage';
@@ -21,6 +22,7 @@ import Delete from './decorators/Endpoint/Delete';
 import Patch from './decorators/Endpoint/Patch';
 
 import FromQuery from './decorators/Parameters/FromQuery';
+import FromBody from './decorators/Parameters/FromBody';
 
 import AuthCheck from './decorators/Auth/AuthCheck';
 import NoAuthCheck from './decorators/Auth/NoAuthCheck';
@@ -28,8 +30,8 @@ import NoAuthCheck from './decorators/Auth/NoAuthCheck';
 
 
 export { RestApi, Controller, RestException }
-export { Argument, ClusterMessage, ClusterResponse, RestOptions as ConstructorRestOptions, EndpointData, FunctionData, WebsocketData, WebsocketMessage }
+export { Argument, ClusterMessage, ClusterResponse, Formatter, File, RestOptions, EndpointData, FunctionData, WebsocketData, WebsocketMessage }
 export { Url }
 export { Get, Post, Put, Delete, Patch }
-export { FromQuery }
+export { FromQuery, FromBody }
 export { AuthCheck, NoAuthCheck }

@@ -83,9 +83,117 @@ export default class RestApi<T> {
                 return Buffer.from(JSON.stringify(value));
             }
         },
-        'application/form-data': {
-            fromBuffer: (value) => {
-                // TODO
+        'multipart/form-data': {
+            check: (contentType: string) => {
+                return contentType.startsWith('multipart/form-data');
+            },
+            fromBuffer: (value, contentType: string) => {
+                // Dichiaro i due oggetti che restituirò alla fine della funzione
+                const fields: { [key: string]: any } = {};
+                
+                // Ottengo il "boundary", cioè il valore secondo cui dividere il body
+                const match = contentType.match(/(?:boundary=)([\w-]+)/);
+                const boundary = (match && match.length > 1) ? match[1] : undefined;
+                
+                // Se non c'è, non so come parsare il contenuto
+                if(boundary == undefined)
+                    throw new RestException('Cannot get boundary of form-data', 400);
+
+                // Ottengo boundary e ritorno a capo come buffers
+                const bufferBoundary = Buffer.from(boundary);
+                const bufferReturnLine = Buffer.from('\r\n\r\n');
+
+                // Dichiaro un indice di inizio per la ricerca all'interno del buffer
+                let startIndex: number = -1;
+
+                while(startIndex < value.length) {
+                    // Cerco l'istanza successiva della stringa boundary
+                    startIndex = value.indexOf(bufferBoundary, startIndex + 1);
+
+                    // Trovo l'istanza successiva della stringa boundary
+                    const endIndex = value.indexOf(bufferBoundary, startIndex + 1) - 1;
+                    
+                    // Se è -1, allora è la fine del contenuto
+                    if(endIndex === -2)
+                        break;
+                    
+                    // Estrapolo l'intestazione
+                    const endHeader = value.indexOf(bufferReturnLine, startIndex); // Trovo l'indice di divisione per l'intestazione
+                    const bufferHeader = value.slice(startIndex + bufferBoundary.length + 2, endHeader); // Ottengo dall'inizio parte (startIndex), saltando divisore e a capo (+2), fino alla fine dell'header
+                    const header = bufferHeader.toString();
+
+                    // Dichiaro l'oggetto che andrà a contenere le informazioni dell'header
+                    const info: { [key: string]: string } = {};
+
+                    // Divido per ogni parte
+                    for(const line of header.split('\r\n'))
+                        for(let part of line.split(';')) {
+                            // Mi assicuro di non avere spazi all'inizio o alla fine
+                            part = part.trim();
+
+                            // Divido per = la parte
+                            let isUriData: boolean = true;
+                            let splitted = part.split('=');
+
+                            // Se trovo solo un risultato, non si tratta di data uri
+                            if(splitted.length === 1) {
+                                // Divido per :
+                                splitted = part.split(':');
+
+                                // Imposto il flag
+                                isUriData = false;
+                            }
+                            
+                            // Estrapolo nome e valore della variabile corrente
+                            const name = splitted[0].trim().toLowerCase();
+                            const value = decodeURIComponent(splitted[1].substring((isUriData ? 1 : 0), splitted[1].length -(isUriData ? 1 : 0)));
+
+                            // Se è content-disposition, ignoro la variabile
+                            if(name === 'content-disposition')
+                                continue;
+                            
+                            // Inserisco in "info"
+                            info[name] = value;
+                        }
+                    
+                    // Estrapolo il contenuto
+                    const bufferContent = value.slice(endHeader + bufferReturnLine.length, endIndex - 3); // Ottengo dalla fine dell'header, saltando il divisore, fino alla fine della parte saltando "-\r\n" (-3)
+
+                    // Ottengo il contenuto
+                    let content: any;
+
+                    // Se non è un file
+                    if(info.filename == undefined) 
+                        // Il contenuto è di tipo URI
+                        content = decodeURIComponent(bufferContent.toString())
+                    else {
+                        // Il contenuto sono i metadati trovati e il contenuto
+                        content = {
+                            ...info,
+                            data: bufferContent
+                        }
+
+                        delete content.name;
+                    }
+
+                    // Se il nome finisce per "[]", si tratta di un'array
+                    if(info.name.endsWith('[]')) {
+                        // Rimuovo i "[]"
+                        info.name = info.name.substring(0, info.name.length - 2);
+                        
+                        // Mi assicuro che l'array in "fields" sia inizializzato
+                        if(fields[info.name] == undefined)
+                            fields[info.name] = [];
+
+                        // Inserisco la variabile nell'array
+                        fields[info.name].push(content);
+                    } else
+                        // Altrimenti lo inserisco direttamente in fields
+                        fields[info.name] = content;
+                }
+                
+                // Restituisco tutti i campi e file trovati
+                return fields;
             }
         },
         'application/x-www-form-urlencoded': {
@@ -807,7 +915,7 @@ export default class RestApi<T> {
      * @param data I dati della richiesta
      */
     protected async handleWS(wsData: WebsocketData<T>, data: Buffer | ArrayBuffer | Buffer[]): Promise<void> {
-        let message = <WebsocketMessage> this.deserialize(data);
+        const message = <WebsocketMessage> this.deserialize(Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data));
 
         // Normalizzo l'url
         let url = message.url.split('?')[0];
@@ -827,7 +935,7 @@ export default class RestApi<T> {
         if(rawQuery && rawQuery.length > 1)
             query = this.deserialize(Buffer.from(rawQuery[1]), 'x-www-form-urlencoded');
 
-        let response = {
+        const response = {
             id: message.id, 
             ...(
                 await new Promise<any>(
@@ -985,7 +1093,7 @@ export default class RestApi<T> {
      * @param contentType Il tipo di contenuto nel buffer
      * @returns L'oggetto, trasposto dal buffer, deserializzato
      */
-    protected deserialize(value: Buffer | ArrayBuffer | Buffer[], contentType: string = this.responseType): { [key: string]: any } {
+    protected deserialize(value: Buffer, contentType: string = this.responseType): { [key: string]: any } {
         // Se è un array, è per forza di Buffer: lo converto in Buffer
         if(Array.isArray(value))
             value = Buffer.concat(value);
@@ -993,16 +1101,13 @@ export default class RestApi<T> {
         // Se non sono presenti byte nel Buffer, restituisco un oggetto vuoto
         if(value instanceof Buffer && value.length === 0)
             return {};
-        else
-            if(value.byteLength === 0)
-                return {};
 
         for(const formatterName in this.formatters) {
             const formatter = this.formatters[formatterName];
 
-            if(formatterName === contentType)
+            if((formatter.check != undefined && formatter.check(contentType)) || formatterName === contentType)
                 // Restituisco il valore restituito
-                return formatter.fromBuffer(value);
+                return formatter.fromBuffer(value, contentType);
         }
 
         throw CannotDeserializeException;
@@ -1017,7 +1122,7 @@ export default class RestApi<T> {
         for(const formatterName in this.formatters) {
             const formatter = this.formatters[formatterName];
 
-            if(formatterName === contentType) {
+            if((formatter.check != undefined && formatter.check(contentType)) || formatterName === contentType) {
                 if(formatter.toBuffer == undefined)
                     break;
                 
