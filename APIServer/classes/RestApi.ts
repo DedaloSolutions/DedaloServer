@@ -990,7 +990,7 @@ export default class RestApi<T> {
                 body,
                 common,
 
-                protocolOptions: {
+                protocol: {
                     toBuffer: this.formatters[this.responseType].toBuffer,
                     formatResult: this.formatResult,
                     formatError: this.formatError,
@@ -1065,11 +1065,11 @@ export default class RestApi<T> {
                 const result = await fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, query, body));
 
                 // Controllo ci sia una funzione di formattazione e un contentType
-                if(tmpThis.protocolOptions.contentType == undefined || tmpThis.protocolOptions.toBuffer == undefined)
+                if(tmpThis.protocol.contentType == undefined || tmpThis.protocol.toBuffer == undefined)
                     throw CannotSerializeException;
 
                 // Formatto il contenuto
-                const content = await tmpThis.protocolOptions.toBuffer(tmpThis.protocolOptions.formatResult(result));
+                const content = await tmpThis.protocol.toBuffer(tmpThis.protocol.formatResult(result));
 
                 // Lo restituisco
                 return {

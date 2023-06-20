@@ -7,7 +7,7 @@ export default class Controller<T> {
     body!: { [key: string]: string };
     api!: RestApi<T>;
 
-    protocolOptions!: {
+    protocol!: {
         toBuffer: (value: any) => Buffer,
         formatResult: (value: any) => any,
         formatError: (value: RestException) => any,
