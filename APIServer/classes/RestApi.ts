@@ -41,7 +41,19 @@ const MissingParameterException = new RestException('Parameter missing', 400);
 export default class RestApi<T> {
     // Opzioni generiche
     protected url: string; // L'url iniziale delle api
-    protected responseType: string = 'application/json'; // Il tipo di risposta da restituire 
+
+    // Opzioni per il protocollo
+    protected protocol: {
+        responseType: string,
+        formatResult: (value: any) => any,
+        formatError: (error: RestException) => any
+    } = {
+        responseType: 'application/json', // Il tipo di risposta da restituire 
+        formatResult: (value: any) => { result: value }, // Il formattatore di risultato
+        formatError: (error) => error.toJSON() // Il formattatore di errore
+    }
+
+    // Configurazione HTTP
     protected cors: { enabled: false } | { enabled: true, domains?: Array<string>, headers?: Array<string> };
     protected maxPostLength: number = 1e6; // Massima lunghezza di una POST (default: 1)
 
@@ -146,7 +158,7 @@ export default class RestApi<T> {
                             
                             // Estrapolo nome e valore della variabile corrente
                             const name = splitted[0].trim().toLowerCase();
-                            const value = decodeURIComponent(splitted[1].substring((isUriData ? 1 : 0), splitted[1].length -(isUriData ? 1 : 0)));
+                            const value = decodeURIComponent(splitted[1].substring((isUriData ? 1 : 0), splitted[1].length -(isUriData ? 1 : 0))).trim();
 
                             // Se è content-disposition, ignoro la variabile
                             if(name === 'content-disposition')
@@ -309,7 +321,8 @@ export default class RestApi<T> {
         // Opzioni generiche
         this.url = options.url;
 
-        if(options.responseType != undefined) {
+        // Opzioni protocollo
+        if(options.protocol?.responseType != undefined) {
             let found: boolean = false;
 
             // Cerco il formattatore adeguato
@@ -317,7 +330,7 @@ export default class RestApi<T> {
                 const formatter = this.formatters[formatterName];
 
                 // Se il formattatore corrisponde al nome
-                if(formatterName === options.responseType) {
+                if(formatterName === options.protocol.responseType) {
                     // Aggiorno il flag
                     found = true;
 
@@ -332,9 +345,13 @@ export default class RestApi<T> {
 
             // Se non l'ho trovato
             if(!found)
-                throw new Error('Cannot find the formatter "' + options.responseType + '"');
+                throw new Error('Cannot find the formatter "' + options.protocol.responseType + '"');
         }
 
+        this.protocol.formatResult = (options.protocol?.formatResult == undefined) ? this.protocol.formatResult : options.protocol.formatResult;
+        this.protocol.formatError = (options.protocol?.formatError == undefined) ? this.protocol.formatError : options.protocol.formatError;
+
+        // Configurazione HTTP
         this.cors = (typeof options.cors === 'boolean' || typeof options.cors === 'undefined') ? { enabled: (options.cors == undefined) ? false : options.cors } : options.cors;
         this.maxPostLength = (options.maxPostLength == undefined) ? this.maxPostLength : options.maxPostLength;
 
@@ -897,9 +914,9 @@ export default class RestApi<T> {
 
             if(exception instanceof RestException) {
                 // Stampo l'errore nella richiesta HTTP
-                let result = await this.serialize(this.formatError(exception));
+                let result = await this.serialize(this.protocol.formatError(exception));
 
-                response.writeHead(200, undefined, { 'content-type': this.responseType });
+                response.writeHead(200, undefined, { 'content-type': this.protocol.responseType });
                 response.end(result);
             }
         }
@@ -939,7 +956,7 @@ export default class RestApi<T> {
                         this.call(message.method, message.url, query, message.body, wsData.common).then(
                             (response) => {
                                 // TODO: Da aggiornare
-                                resolve(this.formatResult(response));
+                                resolve(this.protocol.formatResult(response));
                             }
                         );
                     }
@@ -991,11 +1008,9 @@ export default class RestApi<T> {
                 common,
 
                 protocol: {
-                    toBuffer: this.formatters[this.responseType].toBuffer,
-                    formatResult: this.formatResult,
-                    formatError: this.formatError,
-
-                    contentType: this.responseType
+                    formatResult: this.protocol.formatResult,
+                    formatError: this.protocol.formatError,
+                    contentType: this.protocol.responseType
                 }
             }
 
@@ -1064,12 +1079,8 @@ export default class RestApi<T> {
                 // Estrapolo gli argomenti e richiamo la funzione
                 const result = await fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, query, body));
 
-                // Controllo ci sia una funzione di formattazione e un contentType
-                if(tmpThis.protocol.contentType == undefined || tmpThis.protocol.toBuffer == undefined)
-                    throw CannotSerializeException;
-
                 // Formatto il contenuto
-                const content = await tmpThis.protocol.toBuffer(tmpThis.protocol.formatResult(result));
+                const content = await this.serialize(tmpThis.protocol.formatResult(result), tmpThis.protocol.contentType);
 
                 // Lo restituisco
                 return {
@@ -1081,18 +1092,16 @@ export default class RestApi<T> {
                 // Se è un'eccezione delle API
                 if(exception instanceof RestException) {
                     // Stampo l'errore nella richiesta HTTP
-                    const content = await this.serialize(this.formatError(exception));
+                    const content = await this.serialize(tmpThis.protocol.formatError(exception));
 
                     return {
                         status: exception.getResponseCode(),
-                        contentType: this.responseType,
+                        contentType: this.protocol.responseType,
                         content
                     };
                 } else
                     throw exception;
             }
-
-            
         } catch (exception: any) {
             if(exception instanceof Error) 
                 exception = new RestException(exception.message, 500);
@@ -1103,11 +1112,11 @@ export default class RestApi<T> {
 
             if(exception instanceof RestException) {
                 // Stampo l'errore nella richiesta HTTP
-                let result = await this.serialize(this.formatError(exception));
+                let result = await this.serialize(this.protocol.formatError(exception));
 
                 return {
                     status: exception.getResponseCode(),
-                    contentType: this.responseType,
+                    contentType: this.protocol.responseType,
                     content: result
                 };
             }
@@ -1123,37 +1132,12 @@ export default class RestApi<T> {
     }
 
     /**
-     * Formatta il risultato di una chiamata API in un oggetto
-     * @param obj Il risultato della chiamata API
-     * @returns Un oggetto da restituire come risposta alla chiamata API
-     */
-    protected formatResult(obj: any): any {
-        return { result: obj };
-    }
-
-    /**
-     * Formatta un errore durante una chiamata API in un oggetto
-     * @param err L'errore nella chiamata API
-     * @returns Un oggetto da restituire come risposta alla chiamata API
-     */
-    protected formatError(err: RestException): any {
-        return {
-            error: {
-                message: err.getMessage(),
-                field: err.getField(),
-                responseCode: err.getResponseCode()
-            }
-        }
-    }
-    
-
-    /**
      * Deserializza un buffer di dati, a seconda del content type
      * @param value Il Buffer da deserializzare
      * @param contentType Il tipo di contenuto nel buffer
      * @returns L'oggetto, trasposto dal buffer, deserializzato
      */
-    protected deserialize(value: Buffer, contentType: string = this.responseType): { [key: string]: any } {
+    protected deserialize(value: Buffer, contentType: string = this.protocol.responseType): { [key: string]: any } {
         // Se è un array, è per forza di Buffer: lo converto in Buffer
         if(Array.isArray(value))
             value = Buffer.concat(value);
@@ -1178,7 +1162,7 @@ export default class RestApi<T> {
      * @param value Il valore da formattare
      * @returns Un oggetto con la risposta formattata e il suo content-type
      */
-    protected serialize(value: any, contentType: string = this.responseType): Buffer {
+    protected serialize(value: any, contentType: string = this.protocol.responseType): Buffer {
         for(const formatterName in this.formatters) {
             const formatter = this.formatters[formatterName];
 
@@ -1191,7 +1175,12 @@ export default class RestApi<T> {
             }
         }
 
-        throw CannotSerializeException;
+        // Di default tento di convertire il value in Buffer
+        try {
+            return (value instanceof Buffer) ? value : Buffer.from(value);
+        } catch (exception) {
+            throw CannotSerializeException;
+        }
     }
 
 

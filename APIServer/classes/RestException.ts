@@ -27,4 +27,13 @@ export default class RestException {
     getField(): string | undefined {
         return this.field;
     }
+
+
+    toJSON() {
+        return {
+            message: this.getMessage(),
+            field: this.getField(),
+            responseCode: this.getResponseCode()
+        }
+    }
 }

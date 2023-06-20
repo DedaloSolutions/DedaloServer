@@ -8,10 +8,8 @@ export default class Controller<T> {
     api!: RestApi<T>;
 
     protocol!: {
-        toBuffer: (value: any) => Buffer,
         formatResult: (value: any) => any,
         formatError: (value: RestException) => any,
-
         contentType?: string
     }
     
