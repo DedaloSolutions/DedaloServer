@@ -4,17 +4,18 @@ import { Common } from '../common';
 @Url('/')
 export class ExampleController extends Controller<Common> {
     
-    @Post('/')
+    @Post('/:id')
     public async index() {
         //this.protocol.formatResult = (value: any) => value;
         //this.protocol.contentType = file["content-type"];
         //return file.data;
 
-        this.api.emit('broadcast', 'nomeEvento', { name: 'Elia' });
 
-        throw new RestException('Errore', 500);
-
-        return 'Hello world!';
+        return {
+            params: this.params,
+            query: this.query,
+            body: this.body
+        }
     }
 
     @Patch('/')

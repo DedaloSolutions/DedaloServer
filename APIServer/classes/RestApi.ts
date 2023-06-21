@@ -6,7 +6,6 @@ import cluster, { Worker } from 'node:cluster';
 import { cpus } from 'node:os';
 
 
-
 import { WebSocketServer, WebSocket } from 'ws';
 
 import Controller from './Controller';
@@ -28,6 +27,7 @@ import parametersSymbol from '../decorators/Parameters/Symbol';
 
 import Formatters from '../interfaces/Formatter';
 
+
 // Eccezioni
 const MethodOrUrlUndefinedException = new RestException('Method or url not defined', 500);
 const UrlNotFoundException = new RestException('Not found', 404);
@@ -37,6 +37,7 @@ const GenericException = new RestException('Internal Server Error', 500);
 const CannotDeserializeException = new RestException('Impossible to parse body', 500);
 const CannotSerializeException = new RestException('Impossible to serialize response', 500);
 const MissingParameterException = new RestException('Parameter missing', 400);
+
 
 export default class RestApi<T> {
     // Opzioni generiche
@@ -49,9 +50,7 @@ export default class RestApi<T> {
 
     // Mappa degli endpoint
     protected urlMap: {
-        [key: string]: { // Method
-            [key: string]: EndpointData<T> // Url: EndpointData
-        }
+        [method: string]: Array<EndpointData<T>> 
     };
 
     // Opzioni di autorizzazione
@@ -457,7 +456,7 @@ export default class RestApi<T> {
                     const args: Argument[] | undefined = this.getArgsFromFunction(controller, fn);
 
                     // Dichiaro le informazioni riguardo la funzione
-                    const fnData: EndpointData<T> = {
+                    const fnData: Omit<EndpointData<T>, 'url'> = {
                         controller: controller,
                         function: fn,
                         arguments: args,
@@ -484,7 +483,7 @@ export default class RestApi<T> {
                     if(fnData.metadata.endpoint != undefined) {
                         // Controllo che esista l'oggetto per il metodo http corrente
                         if(this.urlMap[fnData.metadata.endpoint.method] == undefined)
-                            this.urlMap[fnData.metadata.endpoint.method] = {};
+                            this.urlMap[fnData.metadata.endpoint.method] = [];
                         
                         // Estrapolo e normalizzo l'url della funzione
                         let fnUrl: string = fnData.metadata.endpoint.url;
@@ -493,7 +492,10 @@ export default class RestApi<T> {
                         fnUrl = (fnUrl === '/') ? '' : fnUrl;
                         
                         // Inserisco la funzione nell'urlMap
-                        this.urlMap[fnData.metadata.endpoint.method][this.url + url + fnUrl] = fnData;
+                        this.urlMap[fnData.metadata.endpoint.method].push({
+                            url: this.url + url + fnUrl,
+                            ...fnData
+                        });
 
                         // Elimino i metadata degli endpoint
                         delete fnData.metadata.endpoint;
@@ -804,20 +806,6 @@ export default class RestApi<T> {
             // Ottengo il testo del body della richiesta e lo deserializzo
             const body: { [key: string]: any } = this.deserialize(rawBody, request.headers['content-type']);
 
-            // Divido l'url in due, ottenendo i parametri
-            const rawQuery = request.url?.split('?', 2);
-            let query: { [key: string]: any } = {};
-
-            // Se c'è c'è un body definito
-            if(rawQuery && rawQuery.length > 1)
-                query = this.deserialize(Buffer.from(rawQuery[1]), 'application/x-www-form-urlencoded');
-
-            // Elimino i parametri dall'url e lo normalizzo
-            let url = request.url.split('?')[0];
-            url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
-            url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
-            url = (url === '/') ? '' : url;
-            
             // Se il CORS è abilitato
             if(this.cors.enabled) {
                 // Se sono specificati dei domini permessi nelle opzioni, controllo che l'origin sia tra questi
@@ -833,16 +821,15 @@ export default class RestApi<T> {
                 // Se si tratta di una richiesta OPTIONS, è una richiesta pre-flight
                 if(request.method === 'OPTIONS') {
                     // Ottengo tutti i metodi per l'url richiesto e inserisco il relativo header
-                    const allowedMethods = [
-                        'OPTIONS',
-                        ...Object.keys(this.urlMap).filter(
-                            (method: string) => {
-                                return url! in this.urlMap[method];
-                            }
-                        )
-                    ].join(', ');
+                    const allowedMethods = [ 'OPTIONS' ];
 
-                    response.setHeader('Access-Control-Allow-Method', allowedMethods);
+                    for(const method in this.urlMap)
+                        if(this.findEndpoint(request.url, method as any) != undefined) {
+                            allowedMethods.push(method);
+                            break;
+                        }
+                        
+                    response.setHeader('Access-Control-Allow-Method', allowedMethods.join(', '));
 
                     // Se ci sono degli headers che vengono richiesti
                     if(request.headers['access-control-request-headers'] != undefined) {
@@ -869,7 +856,7 @@ export default class RestApi<T> {
             if(request.method === 'OPTIONS') {
                 // Loggo la richiesta
                 if(this.log)
-                    console.log('[' + process.pid + '] OPTIONS request to "' + url + '"');
+                    console.log('[' + process.pid + '] OPTIONS request to "' + request.url + '"');
 
                 // Inserisco l'header con il codice 204 No Content e termino la richiesta
                 response.writeHead(204);
@@ -884,17 +871,14 @@ export default class RestApi<T> {
             if(request.method == 'GET' || request.method == 'POST' || request.method == 'PUT' || request.method == 'DELETE' || request.method == 'PATCH') {
                 // Loggo la richiesta
                 if(this.log)
-                    console.log('[' + process.pid + '] HTTP request ' + request.method + ' to "' + url + '"');
+                    console.log('[' + process.pid + '] HTTP request ' + request.method + ' to "' + request.url + '"');
 
                 // Richiamo l'endpoint 
-                const result = await this.call(request.method, url, query, body);
+                const result = await this.call(request.method, request.url, body);
                 
-                // Serializzo il contenuto
-                const content = this.serialize(result.content, result.contentType);
-
                 // Mando la risposta al client
                 response.writeHead(result.status, undefined, { 'content-type': result.contentType });
-                response.end(content);
+                response.end(result.content);
 
                 // Esco dalla funzione in quanto la richiesta è stata completata
                 return;
@@ -961,19 +945,11 @@ export default class RestApi<T> {
             if(this.log)
                 console.log('[' + process.pid + '] Websocket request ' + messageHeader.method + ' to "' + messageHeader.url + '"');
 
-            // Divido l'url in due, ottenendo i parametri
-            const rawQuery = messageHeader.url.split('?', 2);
-            let query: { [key: string]: any } = {};
-
-            // Se c'è c'è una query definita
-            if(rawQuery && rawQuery.length > 1)
-                query = this.deserialize(Buffer.from(rawQuery[1]), 'x-www-form-urlencoded');
-
             if(messageHeader.method != 'GET' && messageHeader.method !== 'POST' && messageHeader.method !== 'PUT' && messageHeader.method !== 'PATCH' && messageHeader.method !== 'DELETE')
                 throw new RestException(''); // TODO: Aggiungere try and catch
 
             // Richiamo la funzione
-            const result = await this.call(messageHeader.method, url, query, body, wsData.common);
+            const result = await this.call(messageHeader.method, url, body, wsData.common);
 
             // Inizializzo il messaggio
             const headerBuffer = this.serialize({ id: messageHeader.id, contentType: result.contentType, status: result.status }, this.websocketContentType);
@@ -1006,6 +982,53 @@ export default class RestApi<T> {
     }
 
 
+    protected findEndpoint(url: string, method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE') {
+        // Estrapolo i metodi dove cercare l'endpoint
+        const methods = (method == undefined) ? Object.keys(this.urlMap) : [ method ];
+
+        // Normalizzo l'url
+        url = url.split('?')[0];
+        url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
+        url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
+        url = (url === '/') ? '' : url;
+
+        // Divido l'url in più parti
+        const urlParts = url.split("/");
+        
+        for(const method of methods)
+            for(const endpoint of this.urlMap[method]) {
+                const patternParts = endpoint.url.split("/");
+                let found: boolean = true;
+
+                // Se hanno una lunghezza diversa, gli url non possono combaciare
+                if(urlParts.length !== patternParts.length)
+                    // Salto l'endpoint corrente
+                    continue;
+                
+                // Per ogni parte del pattern
+                for(let i=0; i<patternParts.length; i++) {
+                    const patternPart = patternParts[i];
+            
+                    // Se la parte inizia con i due punti
+                    if(patternPart.startsWith(":"))
+                        // Ignoro i parametri, che potrebbero cambiare valore
+                        continue;
+                    
+                    // Se la parte non corrisponde con l'url
+                    if(patternPart !== urlParts[i]) {
+                        // Esco dal ciclo
+                        found = false;
+                        break;
+                    }
+                }
+
+                // Se l'url coincide          
+                if(found)
+                    // Restituisco l'endpoint
+                    return endpoint;
+            }
+    }
+
     /**
      * Formatta l'eccezione
      * @param exception L'eccezione da formattare
@@ -1032,24 +1055,58 @@ export default class RestApi<T> {
      */
     protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH',
                          url: string,
-                         query: { [key: string]: any } = {},
                          body: { [key: string]: any } = {},
                          common?: T): Promise<{ status: number, contentType: string, content: Buffer }> {
         
         try {
+            // Cerco l'endpoint secondo la richiesta
+            const fnData = this.findEndpoint(url, method);
+
             // Controllo se l'endpoint esiste
-            if(this.urlMap[method] == undefined || this.urlMap[method][url] == undefined)
+            if(fnData == undefined)
                 throw UrlNotFoundException;
 
-            // Trovo la funzione corrispondente al metodo e all'url
-            let fnData: EndpointData<T> = this.urlMap[method][url];
+            // Divido l'url
+            const splittedUrl: string[] = url.split('?');
 
+            // Estrapolo i paramentri nella query string
+            let query: { [key: string]: any } = {};
+
+            // Se ci sono dei dati nella query
+            if(splittedUrl && splittedUrl.length > 1)
+                query = this.deserialize(Buffer.from(splittedUrl[1]), 'application/x-www-form-urlencoded');
+
+            // Elimino i parametri dall'url e lo normalizzo
+            url = splittedUrl[0];
+            url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
+            url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
+            url = (url === '/') ? '' : url;
+
+            // Estrapolo i parametri dall'url
+            const params: { [key: string]: string } = {};
+
+            const urlParts = url.split("/");
+            const routeParts = fnData.url.split("/");
+        
+            for (let i = 0; i < routeParts.length; i++) {
+                const routePart = routeParts[i];
+
+                if (routePart.startsWith(":")) {
+                    const parameterName = routePart.substr(1);
+                    const parameterValue = urlParts[i];
+                    params[parameterName] = parameterValue;
+                } else if (routePart !== urlParts[i]) {
+                    // Non dovremmo arrivare qui
+                }
+            }
+        
             // Mi assicuro che "common" sia inizializzato
             common = (this.common == undefined) ? undefined : new this.common();
 
             // Inizializzo il "this" da utilizzare con la funzione
             const tmpThis: any = {
                 api: this,
+                params,
                 query,
                 body,
                 contentType: this.responseType,
