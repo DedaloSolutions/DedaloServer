@@ -8,11 +8,7 @@ export default class Controller<T> {
     body!: { [key: string]: string };
     api!: RestApi<T>;
 
-    protocol!: {
-        formatResult: (value: any) => any,
-        formatError: (value: RestException) => any,
-        contentType?: string
-    }
-    
+    contentType?: string;
+
     common?: T;
 }

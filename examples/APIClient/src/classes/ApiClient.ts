@@ -8,7 +8,6 @@ import Formatters from '../interfaces/Formatter';
 export const timeoutError = new RestException('Timeout error', 500);
 export const closedWebsocketError = new RestException('The websocket is closed', 500);
 export const cannotSerializeError = new RestException('Impossible to serialize', 500);
-export const cannotDeserializeError = new RestException('Impossible to deserialize', 500);
 export const unknownError = new RestException('Unknown error', 500);
 
 
@@ -34,34 +33,6 @@ export abstract class ApiClient {
         return Buffer.from(JSON.stringify(value));
       }
     },
-    /*
-    'application/bson': {
-      fromBuffer: async (value) => {
-        
-        if(value instanceof Blob) {
-          value = await new Promise(
-            (resolve) => {
-              var fileReader = new FileReader();
-  
-              fileReader.onload = (event) => {
-                resolve(event.target!.result);
-              };
-  
-              fileReader.readAsArrayBuffer(value);
-            }
-          )
-        }
-        
-        return BSON.deserialize(value);
-      },
-      toBuffer: (value) => {
-        // Buffer.from non c'era
-        return Buffer.from(
-          BSON.serialize(value).buffer
-        );
-      }
-    }
-    */
   }
 
   private wsConnected: boolean = false;                                      // Indica se il websocket è connesso o meno
@@ -174,7 +145,7 @@ export abstract class ApiClient {
           // Costruisco l'oggetto per il messaggio
           let wsData: WebsocketData = {
             id,
-            resolve: (obj: WebsocketResponse) => {
+            resolve: (obj) => {
               if(cleanupMessage != undefined)
                 cleanupMessage();
               
@@ -312,7 +283,8 @@ export abstract class ApiClient {
             return await formatter.fromBuffer((value instanceof ArrayBuffer) ? Buffer.from(value) : value, contentType);
     }
 
-    throw cannotDeserializeError;
+    // Restituisco direttamente il buffer
+    return value;
   }
   
 
