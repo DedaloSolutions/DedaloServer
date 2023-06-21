@@ -4,5 +4,5 @@ export default interface Argument {
     defaultValue?: string,
     hasDefaultValue: boolean,
     type: 'string' | 'number' | 'boolean' | 'null' | 'array' | string,
-    from: 'any' | 'query' | 'body'
+    from: 'any' | 'query' | 'body' | 'params'
 }

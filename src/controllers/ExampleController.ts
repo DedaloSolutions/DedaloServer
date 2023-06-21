@@ -6,10 +6,8 @@ export class ExampleController extends Controller<Common> {
     
     @Post('/:id')
     public async index() {
-        //this.protocol.formatResult = (value: any) => value;
         //this.protocol.contentType = file["content-type"];
         //return file.data;
-
 
         return {
             params: this.params,

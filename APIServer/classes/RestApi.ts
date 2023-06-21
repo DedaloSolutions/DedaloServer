@@ -1141,7 +1141,7 @@ export default class RestApi<T> {
                 // Per ogni funzione di autorizzazione
                 for(let i=0; i<fnNames.length; i++) {
                     const fn = this.authFns[fnNames[i]];
-                    const args = this.getArgsFromBody(fn, query, body);
+                    const args = this.getArgsFromBody(fn, params, query, body);
                     const result: boolean = await fn.function.apply(tmpThis, args);
 
                     // Se basta una funzione che sia valida, e la funzione corrente è valida
@@ -1176,7 +1176,7 @@ export default class RestApi<T> {
             
             try {
                 // Estrapolo gli argomenti e richiamo la funzione
-                const result = await fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, query, body));
+                const result = await fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, params, query, body));
 
                 // Formatto e serializzo il contenuto
                 const content = this.serialize(result, tmpThis.contentType);
@@ -1333,7 +1333,7 @@ export default class RestApi<T> {
      * @param body Il body da cui estrapolare i dati
      * @returns Restituisce un'array di dati presi dal body, nell'ordine richiesto dalla funzione
      */
-    protected getArgsFromBody(fnData: FunctionData<T>, query: { [key: string]: any }, body: { [key: string]: any }): Array<any> {
+    protected getArgsFromBody(fnData: FunctionData<T>, params: { [key: string]: any }, query: { [key: string]: any }, body: { [key: string]: any }): Array<any> {
         // Ottengo gli argomenti, tratti dal body e dalla query
         const args: Array<any> = [];
     
@@ -1346,6 +1346,8 @@ export default class RestApi<T> {
                         args.push(query[arg.name]);
                     } else if((arg.from === 'body' || arg.from === 'any') && arg.name in body) {
                         args.push(body[arg.name]);
+                    } else if((arg.from === 'params' || arg.from === 'any') && arg.name in params) {
+                        args.push(params[arg.name]);
                     } else {
                         // Altrimenti controllo se ha un valore di dafault
                         if(arg.hasDefaultValue)
