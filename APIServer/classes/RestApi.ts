@@ -781,7 +781,7 @@ export default class RestApi<T> {
             )
 
             // Ottengo il testo del body della richiesta e lo deserializzo
-            const body: { [key: string]: any } = this.deserialize(rawBody, request.headers['content-type']);
+            const body: { [key: string]: any } = await this.deserialize(rawBody, request.headers['content-type']);
 
             // Se il CORS è abilitato
             if(this.cors.enabled) {
@@ -900,7 +900,7 @@ export default class RestApi<T> {
             const bufferMessageHeader = buffer.slice(0, endMessageHeader);
 
             // Deserializzo l'header
-            messageHeader = this.deserialize(bufferMessageHeader, this.websocketContentType);
+            messageHeader = await this.deserialize(bufferMessageHeader, this.websocketContentType);
             
             // Controllo per l'intellisense
             if(messageHeader == undefined)
@@ -910,7 +910,7 @@ export default class RestApi<T> {
             const bufferBody = buffer.slice(endMessageHeader + this.websocketBoundary.length);
 
             // Deserializzo il contenuto
-            const body: { [key: string]: any } = this.deserialize(bufferBody);
+            const body: { [key: string]: any } = await this.deserialize(bufferBody);
             
             // Normalizzo l'url
             let url = messageHeader.url.split('?')[0];
@@ -929,7 +929,7 @@ export default class RestApi<T> {
             const result = await this.call(messageHeader.method, url, body, wsData.common);
 
             // Inizializzo il messaggio
-            const headerBuffer = this.serialize({ id: messageHeader.id, contentType: result.contentType, status: result.status }, this.websocketContentType);
+            const headerBuffer = await this.serialize({ id: messageHeader.id, contentType: result.contentType, status: result.status }, this.websocketContentType);
 
             // Mando i buffer concatenati al websocket
             wsData.ws.send(Buffer.concat([ headerBuffer, this.websocketBoundary, result.content ]));
@@ -950,7 +950,7 @@ export default class RestApi<T> {
                     return;
 
                 // Inizializzo il messaggio
-                const headerBuffer = this.serialize({ id: messageHeader.id, contentType: this.responseType, status: exception.getResponseCode() }, this.websocketContentType);
+                const headerBuffer = await this.serialize({ id: messageHeader.id, contentType: this.responseType, status: exception.getResponseCode() }, this.websocketContentType);
 
                 // Mando i buffer concatenati al websocket
                 wsData.ws.send(Buffer.concat([ headerBuffer, this.websocketBoundary, content ]));
@@ -1004,7 +1004,7 @@ export default class RestApi<T> {
 
             // Se ci sono dei dati nella query
             if(splittedUrl && splittedUrl.length > 1)
-                query = this.deserialize(Buffer.from(splittedUrl[1]), 'application/x-www-form-urlencoded');
+                query = await this.deserialize(Buffer.from(splittedUrl[1]), 'application/x-www-form-urlencoded');
 
             // Elimino i parametri dall'url e lo normalizzo
             url = splittedUrl[0];
@@ -1109,7 +1109,7 @@ export default class RestApi<T> {
                 const result = await fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, params, query, body));
 
                 // Formatto e serializzo il contenuto
-                const content = this.serialize(result, tmpThis.contentType);
+                const content = await this.serialize(result, tmpThis.contentType);
 
                 // Lo restituisco
                 return {
@@ -1121,7 +1121,7 @@ export default class RestApi<T> {
                 // Se è un'eccezione delle API
                 if(exception instanceof RestException) {
                     // Stampo l'errore nella richiesta HTTP
-                    const content = this.serialize(this.formatError(exception), this.responseType);
+                    const content = await this.serialize(this.formatError(exception), this.responseType);
 
                     return {
                         status: exception.getResponseCode(),
@@ -1141,7 +1141,7 @@ export default class RestApi<T> {
 
             if(exception instanceof RestException) {
                 // Stampo l'errore nella richiesta HTTP
-                const content = this.serialize(this.formatError(exception), this.responseType);
+                const content = await this.serialize(this.formatError(exception), this.responseType);
 
                 return {
                     status: exception.getResponseCode(),
@@ -1168,7 +1168,7 @@ export default class RestApi<T> {
      * @param contentType Il tipo di contenuto nel buffer
      * @returns L'oggetto, trasposto dal buffer, deserializzato
      */
-    protected deserialize(value: Buffer, contentType: string = this.responseType): any {
+    protected async deserialize(value: Buffer, contentType: string = this.responseType): Promise<any> {
         // Se è un array, è per forza di Buffer: lo converto in Buffer
         if(Array.isArray(value))
             value = Buffer.concat(value);
@@ -1182,7 +1182,7 @@ export default class RestApi<T> {
 
             if((formatter.check != undefined && formatter.check(contentType)) || formatterName === contentType)
                 // Restituisco il valore restituito
-                return formatter.fromBuffer(value, contentType);
+                return await formatter.fromBuffer(value, contentType);
         }
 
         throw CannotDeserializeException;
@@ -1193,7 +1193,7 @@ export default class RestApi<T> {
      * @param value Il valore da formattare
      * @returns Un oggetto con la risposta formattata e il suo content-type
      */
-    protected serialize(value: any, contentType: string = this.responseType): Buffer {
+    protected async serialize(value: any, contentType: string = this.responseType): Promise<Buffer> {
         for(const formatterName in this.formatters) {
             const formatter = this.formatters[formatterName];
 
@@ -1202,7 +1202,7 @@ export default class RestApi<T> {
                     break;
                 
                 // Restituisco il valore restituito
-                return formatter.toBuffer(value);
+                return await formatter.toBuffer(value, contentType);
             }
         }
 
@@ -1439,7 +1439,7 @@ export default class RestApi<T> {
             id = [ id ];
         
         // Inizializzo l'header
-        const headerBuffer = this.serialize({ eventName: event, contentType }, this.websocketContentType);
+        const headerBuffer = await this.serialize({ eventName: event, contentType }, this.websocketContentType);
 
         // Converto i dati in buffer
         const buffer: Buffer = Buffer.concat([ headerBuffer, this.websocketBoundary, (await this.serialize(data)) ]);
