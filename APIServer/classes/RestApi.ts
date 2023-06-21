@@ -914,7 +914,7 @@ export default class RestApi<T> {
                 // Stampo l'errore nella richiesta HTTP
                 const result = await this.serialize(this.formatError(exception));
 
-                response.writeHead(200, undefined, { 'content-type': this.responseType });
+                response.writeHead(exception.getResponseCode(), undefined, { 'content-type': this.responseType });
                 response.end(result);
             }
         }
@@ -926,53 +926,83 @@ export default class RestApi<T> {
      * @param data I dati della richiesta
      */
     protected async handleWS(wsData: WebsocketData<T>, data: Buffer | ArrayBuffer | Buffer[]): Promise<void> {
-        // Ottengo il buffer in arrivo
-        const buffer = ((Array.isArray(data)) ? Buffer.concat(data) : ((data instanceof ArrayBuffer) ? Buffer.from(data) : data))
-        
-        // Ottengo la posizione dell'header
-        const endMessageHeader = buffer.indexOf(this.websocketBoundary);
-        
-        // Ottengo l'header
-        const bufferMessageHeader = buffer.slice(0, endMessageHeader);
+        let messageHeader: WebsocketMessage | undefined = undefined;
 
-        // Deserializzo l'header
-        const messageHeader: WebsocketMessage = this.deserialize(bufferMessageHeader, this.websocketContentType);
-        
-        // Ottengo il contenuto
-        const bufferBody = buffer.slice(endMessageHeader + this.websocketBoundary.length);
+        try {
+            // Ottengo il buffer in arrivo
+            const buffer = ((Array.isArray(data)) ? Buffer.concat(data) : ((data instanceof ArrayBuffer) ? Buffer.from(data) : data))
+            
+            // Ottengo la posizione dell'header
+            const endMessageHeader = buffer.indexOf(this.websocketBoundary);
+            
+            // Ottengo l'header
+            const bufferMessageHeader = buffer.slice(0, endMessageHeader);
 
-        // Deserializzo il contenuto
-        const body: { [key: string]: any } = this.deserialize(bufferBody);
-        
-        // Normalizzo l'url
-        let url = messageHeader.url.split('?')[0];
-        url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
-        url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
-        url = (url === '/') ? '' : url;
-        
-        // Loggo la richiesta
-        if(this.log)
-            console.log('[' + process.pid + '] Websocket request ' + messageHeader.method + ' to "' + messageHeader.url + '"');
+            // Deserializzo l'header
+            messageHeader = this.deserialize(bufferMessageHeader, this.websocketContentType);
+            
+            // Controllo per l'intellisense
+            if(messageHeader == undefined)
+                throw GenericException;
+            
+            // Ottengo il contenuto
+            const bufferBody = buffer.slice(endMessageHeader + this.websocketBoundary.length);
 
-        // Divido l'url in due, ottenendo i parametri
-        const rawQuery = messageHeader.url.split('?', 2);
-        let query: { [key: string]: any } = {};
+            // Deserializzo il contenuto
+            const body: { [key: string]: any } = this.deserialize(bufferBody);
+            
+            // Normalizzo l'url
+            let url = messageHeader.url.split('?')[0];
+            url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
+            url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
+            url = (url === '/') ? '' : url;
+            
+            // Loggo la richiesta
+            if(this.log)
+                console.log('[' + process.pid + '] Websocket request ' + messageHeader.method + ' to "' + messageHeader.url + '"');
 
-        // Se c'è c'è una query definita
-        if(rawQuery && rawQuery.length > 1)
-            query = this.deserialize(Buffer.from(rawQuery[1]), 'x-www-form-urlencoded');
+            // Divido l'url in due, ottenendo i parametri
+            const rawQuery = messageHeader.url.split('?', 2);
+            let query: { [key: string]: any } = {};
 
-        if(messageHeader.method != 'GET' && messageHeader.method !== 'POST' && messageHeader.method !== 'PUT' && messageHeader.method !== 'PATCH' && messageHeader.method !== 'DELETE')
-            throw new RestException(''); // TODO: Aggiungere try and catch
+            // Se c'è c'è una query definita
+            if(rawQuery && rawQuery.length > 1)
+                query = this.deserialize(Buffer.from(rawQuery[1]), 'x-www-form-urlencoded');
 
-        // Richiamo la funzione
-        const result = await this.call(messageHeader.method, url, query, body, wsData.common);
+            if(messageHeader.method != 'GET' && messageHeader.method !== 'POST' && messageHeader.method !== 'PUT' && messageHeader.method !== 'PATCH' && messageHeader.method !== 'DELETE')
+                throw new RestException(''); // TODO: Aggiungere try and catch
 
-        // Inizializzo il messaggio
-        const headerBuffer = this.serialize({ id: messageHeader.id, contentType: result.contentType, status: result.status }, this.websocketContentType);
+            // Richiamo la funzione
+            const result = await this.call(messageHeader.method, url, query, body, wsData.common);
 
-        // Mando i buffer concatenati al websocket
-        wsData.ws.send(Buffer.concat([ headerBuffer, this.websocketBoundary, result.content ]));
+            // Inizializzo il messaggio
+            const headerBuffer = this.serialize({ id: messageHeader.id, contentType: result.contentType, status: result.status }, this.websocketContentType);
+
+            // Mando i buffer concatenati al websocket
+            wsData.ws.send(Buffer.concat([ headerBuffer, this.websocketBoundary, result.content ]));
+        } catch (exception: any) {
+            if(exception instanceof Error) 
+                exception = new RestException(exception.message, 500);
+            else if(typeof exception === 'string')
+                exception = new RestException(exception, 500);
+            else if(!(exception instanceof RestException))
+                exception = GenericException;
+
+            if(exception instanceof RestException) {
+                // Stampo l'errore sul websocket
+                const content = await this.serialize(this.formatError(exception), this.responseType);
+
+                // Se non sono nemmeno riuscito a leggere l'header, lascio perdere la risposta
+                if(messageHeader == undefined)
+                    return;
+
+                // Inizializzo il messaggio
+                const headerBuffer = this.serialize({ id: messageHeader.id, contentType: this.responseType, status: exception.getResponseCode() }, this.websocketContentType);
+
+                // Mando i buffer concatenati al websocket
+                wsData.ws.send(Buffer.concat([ headerBuffer, this.websocketBoundary, content ]));
+            }
+        }
     }
 
 
