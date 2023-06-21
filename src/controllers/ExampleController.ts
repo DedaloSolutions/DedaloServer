@@ -5,12 +5,14 @@ import { Common } from '../common';
 export class ExampleController extends Controller<Common> {
     
     @Post('/')
-    public async index(file: File) {
-        this.protocol.formatResult = (value: any) => value;
-        this.protocol.contentType = file["content-type"];
-        return file.data;
+    public async index() {
+        //this.protocol.formatResult = (value: any) => value;
+        //this.protocol.contentType = file["content-type"];
+        //return file.data;
 
-        //throw new RestException('Errore', 500);
+        this.api.emit('broadcast', 'nomeEvento', { name: 'Elia' });
+
+        throw new RestException('Errore', 500);
 
         return 'Hello world!';
     }

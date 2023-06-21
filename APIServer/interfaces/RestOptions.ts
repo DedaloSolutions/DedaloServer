@@ -4,11 +4,7 @@ import RestException from "../classes/RestException"
 export default interface RestOptions<T> {
     url: string,
     controllers: Array<typeof Controller<T>>,
-    protocol?: {
-        responseType?: string,
-        formatResult?: (value: any) => any,
-        formatError?: (error: RestException) => any
-    }
+    responseType?: string,
     maxPostLength?: number, 
     auth?: {
         authController: typeof Controller<T>,

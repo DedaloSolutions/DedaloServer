@@ -81,13 +81,13 @@ export class AxiosClient extends ApiClient {
             // Se è un'errore Axios
             if(error instanceof AxiosError)
                 // Sollevo un'eccezione Rest, adattandola
-                throw new RestException({
-                    message: (error.response == undefined) ? error.message : error.response.data.error.message,
-                    responseCode: (error.response == undefined) ? 500 : error.response.status
-                });
+                throw new RestException(
+                    (error.response == undefined) ? error.message : error.response.data.error.message,
+                    (error.response == undefined) ? 500 : error.response.status
+                );
 
             // Altrimenti sollevo un'eccezione Rest per un errore sconosciuto
-            throw new RestException(unknownError);
+            throw unknownError;
         }
     }
 }

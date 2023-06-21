@@ -1,26 +1,30 @@
-import { WebsocketError } from "../interfaces/WebsocketError";
-
+// Classe per rappresentare gli errori durante una richiesta
 export class RestException {
-    protected message: string;
-    protected responseCode: number;
-    protected field?: string;
-  
-    constructor(error: WebsocketError) {
-      this.message = error.message;      
-      this.responseCode = error.responseCode;
-      this.field = error.field;
-    }
-  
-    public getResponseCode(): number {
+  protected message: string;
+  protected responseCode: number;
+  protected field?: string;
+
+  constructor(message: string | { message: string, field: string }, responseCode: number = 500) {
+      if(typeof message === 'string')
+          this.message = message;
+      else {
+          this.message = message.message;
+          this.field = message.field;
+      }
+
+      this.responseCode = responseCode;
+  }
+
+
+  getResponseCode(): number {
       return this.responseCode;
-    }
-  
-    public getMessage(): string {
+  }
+
+  getMessage(): string {
       return this.message;
-    }
-  
-    public getField(): string | undefined {
+  }
+
+  getField(): string | undefined {
       return this.field;
-    }
+  }
 }
-  

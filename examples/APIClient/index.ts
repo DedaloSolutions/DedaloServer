@@ -15,7 +15,7 @@ import { RestException } from "./src/classes/RestException";
 
         // Faccio una richiesta all'endpoint d'esempio
         try {
-            const result = await apiClient.call('POST', '/', {});
+            const result = await apiClient.call('POST', '/', { name: 'Elia' });
 
             // Se la richiesta va a buon fine, stampo il risultato in JSON
             console.log('Risultato: ' + JSON.stringify(result));

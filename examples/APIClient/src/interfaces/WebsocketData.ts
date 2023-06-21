@@ -3,7 +3,7 @@ import { WebsocketMessage } from "./WebsocketMessage";
 import { WebsocketResponse } from "./WebsocketResponse";
 
 export interface WebsocketData {
-    message: WebsocketMessage,
+    id: string,
     resolve: (obj: WebsocketResponse) => void,
     reject: (err: RestException) => void
 }

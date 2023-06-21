@@ -1,23 +1,29 @@
-import * as BSON from 'bson';
 import { RestException } from './RestException';
 import { WebsocketData } from '../interfaces/WebsocketData';
 import { WebsocketResponse } from '../interfaces/WebsocketResponse';
-import { WebsocketError } from '../interfaces/WebsocketError';
 import { ApiClientOptions } from '../interfaces/ApiClientOptions';
 import Formatters from '../interfaces/Formatter';
+
+// Errori
+export const timeoutError = new RestException('Timeout error', 500);
+export const closedWebsocketError = new RestException('The websocket is closed', 500);
+export const cannotSerializeError = new RestException('Impossible to serialize', 500);
+export const cannotDeserializeError = new RestException('Impossible to deserialize', 500);
+export const unknownError = new RestException('Unknown error', 500);
 
 
 export abstract class ApiClient {
   protected readonly useSecureConnection: boolean;                           // Indica se usare una connessione sicura (https, wss) o meno (http, ws)
   protected readonly domain: string;                                         // Indica il dominio da utilizzare per la connessione
   protected readonly prefixApi: string = '/';                                // Indica il prefisso da aggiungere alle richieste API
-  protected readonly contentType: string = 'application/json';               // Indica che tipo di protocollo seguire; dev'essere coerente con le API
+  protected readonly contentType: string = 'application/json';               // Indica che tipo di protocollo seguire
   
   private readonly log: boolean = true;                                      // Indica se stampare dei messaggi informativi a console
-  private readonly websocketBoundary: string = '\r\n';
   private readonly reconnectTimeout: number = 5;                             // Indica il numero di secondi da attendere prima di tentare una nuova connessione,
   private readonly trashMessageTimeout: number = 10000;                      // Indica il numero di ms da attendere prima di sollevare un'eccezione timeout
-
+  private readonly websocketBoundary: Buffer = Buffer.from('\r\n');          // Indica il divisore da utilizzare per dividere header da contenuto; Dev'essere congruente al server
+  private readonly websocketContentType: string = 'application/json';        // Indica il protocollo da utilizzare per gli header
+  
   // Tutti i formattatori disponibili
   protected readonly formatters: Formatters = {
     'application/json': {
@@ -28,9 +34,10 @@ export abstract class ApiClient {
         return Buffer.from(JSON.stringify(value));
       }
     },
+    /*
     'application/bson': {
       fromBuffer: async (value) => {
-        /*
+        
         if(value instanceof Blob) {
           value = await new Promise(
             (resolve) => {
@@ -44,8 +51,7 @@ export abstract class ApiClient {
             }
           )
         }
-        */
-  
+        
         return BSON.deserialize(value);
       },
       toBuffer: (value) => {
@@ -55,6 +61,7 @@ export abstract class ApiClient {
         );
       }
     }
+    */
   }
 
   private wsConnected: boolean = false;                                      // Indica se il websocket è connesso o meno
@@ -74,9 +81,9 @@ export abstract class ApiClient {
   constructor(options: ApiClientOptions) {
     this.useSecureConnection = options.useSecureConnection;
     this.domain = options.domain;
-    this.prefixApi = options.prefixApi == undefined ? this.prefixApi : options.prefixApi;
-    this.contentType = options.contentType == undefined ? this.contentType : options.contentType;
-    this.wsFirstAttempt = options.useWebsocket == undefined ? this.wsFirstAttempt : !options.useWebsocket
+    this.prefixApi = (options.prefixApi == undefined) ? this.prefixApi : options.prefixApi;
+    this.contentType = (options.contentType == undefined) ? this.contentType : options.contentType;
+    this.wsFirstAttempt = (options.useWebsocket == undefined) ? this.wsFirstAttempt : !options.useWebsocket
   }
 
   /**
@@ -104,7 +111,7 @@ export abstract class ApiClient {
     }
 
     // Eseguo la richiesta alle API
-    let response: any = await new Promise(
+    return new Promise(
       async (resolve, reject) => {
         // Se il body non è definito, lo inizializzo
         if(body == undefined)
@@ -127,7 +134,7 @@ export abstract class ApiClient {
           const timeoutCode: NodeJS.Timer = setTimeout(
             () => {
               // Sollevo l'eccezione nella risposta del messaggio
-              reject(new RestException(timeoutError));
+              reject(timeoutError);
             },
           this.trashMessageTimeout);
 
@@ -159,19 +166,14 @@ export abstract class ApiClient {
       
               for (let i=0; i<20; i++)
                   id += characters.charAt(Math.floor(Math.random() * characters.length));
-          } while(this.wsMessages.find(ws => ws.message.id === id) != undefined);
+          } while(this.wsMessages.find(ws => ws.id === id) != undefined);
           
           // Dichiaro la funzione per il cleanup
           let cleanupMessage: (() => void) | undefined = undefined;
           
           // Costruisco l'oggetto per il messaggio
           let wsData: WebsocketData = {
-            message: {
-              id,
-              method,
-              url,
-              body
-            },
+            id,
             resolve: (obj: WebsocketResponse) => {
               if(cleanupMessage != undefined)
                 cleanupMessage();
@@ -193,7 +195,7 @@ export abstract class ApiClient {
           const timeoutCode: NodeJS.Timer = setTimeout(
             () => {
               // Sollevo l'eccezione nella risposta del messaggio
-              reject(new RestException(timeoutError));
+              reject(timeoutError);
               
               // Richiamo la funzione di cleanup
               if(cleanupMessage != undefined)
@@ -207,22 +209,18 @@ export abstract class ApiClient {
             clearTimeout(timeoutCode);
 
             // Rimuovo wsData dall'array
-            this.wsMessages.splice(this.wsMessages.findIndex(wsData => wsData.message.id == wsData.message.id), 1);
+            this.wsMessages.splice(this.wsMessages.findIndex(wsData => wsData.id == wsData.id), 1);
           }
           
-          // Costruisco l'header
-          const bufferHeader: Buffer = Buffer.from(id +      this.websocketBoundary +
-                                                   method +  this.websocketBoundary +
-                                                   url +     this.websocketBoundary + this.websocketBoundary);
+          // Costruisco l'header e il contenuto
+          const bufferHeader: Buffer = await this.serialize({ id, method, url, contentType: this.contentType }, this.websocketContentType);
+          const bufferContent = await this.serialize(body, this.contentType);
 
           // Scrivo il messaggio su websocket
-          this.sendWebsocket(Buffer.concat([bufferHeader, await this.serialize(wsData.message)]));
+          this.sendWebsocket(Buffer.concat([ bufferHeader, this.websocketBoundary, bufferContent ]));
         }
       }
     );
-
-    // Restituisco la risposta delle API
-    return response;
   }
 
 
@@ -287,7 +285,7 @@ export abstract class ApiClient {
     try {
         return (value instanceof Buffer) ? value : Buffer.from(value);
     } catch (exception) {
-        throw new RestException({ message: 'Cannot serialize exception', responseCode: 500 });
+        throw cannotSerializeError;
     }
   }
 
@@ -314,7 +312,7 @@ export abstract class ApiClient {
             return await formatter.fromBuffer((value instanceof ArrayBuffer) ? Buffer.from(value) : value, contentType);
     }
 
-    throw new RestException({ message: 'Cannot deserialize exception', responseCode: 500 });
+    throw cannotDeserializeError;
   }
   
 
@@ -349,47 +347,44 @@ export abstract class ApiClient {
     // Casto forzatamente in buffer
     const buffer = data as Buffer;
 
-    // Lo trasformo in stringa e lo divido
-    const splittedResponse = buffer.toString().split(this.websocketBoundary);
-
-    const response = {
-      id: splittedResponse[0],
-      contentType: splittedResponse[1]
-    }
+    // Ottengo la posizione dell'header
+    const endMessageHeader = buffer.indexOf(this.websocketBoundary);
     
-    // Estrapolo il buffer del contenuto
-    const contentBuffer = buffer.slice(splittedResponse[0].length + this.websocketBoundary.length +
-                                       splittedResponse[1].length + this.websocketBoundary.length +
-                                       splittedResponse[2].length + (this.websocketBoundary.length * 2));
+    // Ottengo l'header
+    const bufferMessageHeader = buffer.slice(0, endMessageHeader);
 
-    // Converto il body
-    const content = await this.deserialize(contentBuffer, response.contentType);
+    // Deserializzo l'header
+    const messageHeader: WebsocketResponse = await this.deserialize(bufferMessageHeader, this.websocketContentType);
+    
+    // Ottengo il contenuto
+    const bufferBody = buffer.slice(endMessageHeader + this.websocketBoundary.length);
+
+    // Deserializzo il contenuto
+    const response = await this.deserialize(bufferBody, messageHeader.contentType);
 
     // Se non c'è nessun id, si tratta di un evento
-    if(response.id.length === 0) {
-      const eventName: string = splittedResponse[2];
+    if(!('id' in messageHeader)) {
+      const eventName: string = messageHeader.eventName;
 
       if(this.callbacks[eventName] != undefined)
         for(const callback of this.callbacks[eventName])
-          callback(content, eventName);
+          callback(response, eventName);
 
       return;
     }
 
     // Cerco il messaggio inviato precedentemente
-    let wsData: WebsocketData | undefined = this.wsMessages.find(wsData => wsData.message.id === response.id);
+    let wsData: WebsocketData | undefined = this.wsMessages.find(wsData => wsData.id === messageHeader.id);
 
     // Ignoro i messaggi per il quale ho già avuto una risposta o che hanno un id errato
     if(wsData === undefined)
       return;
     
     // Controllo se c'è un risultato o un errore e richiamo la funzione relativa della promise
-    const status = Number.parseInt(splittedResponse[2]);
-
-    if(status === 200) {
-      wsData.resolve(content);
+    if(messageHeader.status === 200) {
+      wsData.resolve(response);
     } else
-      wsData.reject(new RestException({ ...content, responseCode: status }));
+      wsData.reject(new RestException(response, messageHeader.status));
   }
 
   /**
@@ -406,7 +401,7 @@ export abstract class ApiClient {
     // Sollevo un'eccezione per tutti i messaggi in sospeso
     this.wsMessages.forEach(
       (wsData) => {
-        wsData.reject(new RestException(closedWebsocketError));
+        wsData.reject(closedWebsocketError);
       }
     );
 
@@ -468,23 +463,4 @@ export abstract class ApiClient {
    * Disconnette il websocket
    */
   protected abstract disconnectWebsocket(): void;
-}
-
-
-/*
- * Errors list
- */
-export const timeoutError: WebsocketError = {              // Indica il contenuto della RestException da sollevare nel caso scattasse il timeout
-  responseCode: 500,
-  message: 'Timeout error'
-}
-
-export const closedWebsocketError: WebsocketError = {      // Indica il contenuto della RestException da sollevare nel caso il websocket fosse chiuso
-  responseCode: 500,
-  message: 'The websocket is closed'
-}
-
-export const unknownError: WebsocketError = {              // Indica il contenuto della RestException da sollevare nel caso ci fosse un errore sconosciuto
-  responseCode: 500,
-  message: 'Unknown error'
 }
