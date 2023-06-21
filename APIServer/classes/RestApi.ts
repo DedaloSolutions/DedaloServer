@@ -25,7 +25,7 @@ import endpointSymbol from '../decorators/Endpoint/Symbol';
 import authSymbol from '../decorators/Auth/Symbol';
 import parametersSymbol from '../decorators/Parameters/Symbol';
 
-import Formatters from '../interfaces/Formatter';
+import Formatter from '../interfaces/Formatter';
 
 
 // Eccezioni
@@ -77,7 +77,7 @@ export default class RestApi<T> {
     protected log: boolean;
 
     // Formattatori
-    protected formatters: Formatters = {
+    protected formatters: { [mimeType: string]: Formatter } = {
         'application/json': {
             fromBuffer: (value) => {
                 return JSON.parse(value.toString())
@@ -313,31 +313,8 @@ export default class RestApi<T> {
         this.url = options.url;
 
         // Opzioni protocollo
-        if(options.responseType != undefined) {
-            let found: boolean = false;
-
-            // Cerco il formattatore adeguato
-            for(const formatterName in this.formatters) {
-                const formatter = this.formatters[formatterName];
-
-                // Se il formattatore corrisponde al nome
-                if(formatterName === options.responseType) {
-                    // Aggiorno il flag
-                    found = true;
-
-                    // Controllo che abbia il toBuffer
-                    if(formatter.toBuffer == undefined)
-                        throw new Error('Cannot set the formatter to "' + formatterName + '": toBuffer function not found');
-
-                    // Esco dal for
-                    break;
-                }
-            }
-
-            // Se non l'ho trovato
-            if(!found)
-                throw new Error('Cannot find the formatter "' + options.responseType + '"');
-        }
+        if(options.responseType != undefined)
+            this.setResponseType(options.responseType);
 
         // Configurazione HTTP
         this.cors = (typeof options.cors === 'boolean' || typeof options.cors === 'undefined') ? { enabled: (options.cors == undefined) ? false : options.cors } : options.cors;
@@ -982,53 +959,6 @@ export default class RestApi<T> {
     }
 
 
-    protected findEndpoint(url: string, method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE') {
-        // Estrapolo i metodi dove cercare l'endpoint
-        const methods = (method == undefined) ? Object.keys(this.urlMap) : [ method ];
-
-        // Normalizzo l'url
-        url = url.split('?')[0];
-        url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
-        url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
-        url = (url === '/') ? '' : url;
-
-        // Divido l'url in più parti
-        const urlParts = url.split("/");
-        
-        for(const method of methods)
-            for(const endpoint of this.urlMap[method]) {
-                const patternParts = endpoint.url.split("/");
-                let found: boolean = true;
-
-                // Se hanno una lunghezza diversa, gli url non possono combaciare
-                if(urlParts.length !== patternParts.length)
-                    // Salto l'endpoint corrente
-                    continue;
-                
-                // Per ogni parte del pattern
-                for(let i=0; i<patternParts.length; i++) {
-                    const patternPart = patternParts[i];
-            
-                    // Se la parte inizia con i due punti
-                    if(patternPart.startsWith(":"))
-                        // Ignoro i parametri, che potrebbero cambiare valore
-                        continue;
-                    
-                    // Se la parte non corrisponde con l'url
-                    if(patternPart !== urlParts[i]) {
-                        // Esco dal ciclo
-                        found = false;
-                        break;
-                    }
-                }
-
-                // Se l'url coincide          
-                if(found)
-                    // Restituisco l'endpoint
-                    return endpoint;
-            }
-    }
-
     /**
      * Formatta l'eccezione
      * @param exception L'eccezione da formattare
@@ -1230,6 +1160,8 @@ export default class RestApi<T> {
         }
     }
 
+
+
     /**
      * Deserializza un buffer di dati, a seconda del content type
      * @param value Il Buffer da deserializzare
@@ -1367,6 +1299,61 @@ export default class RestApi<T> {
             
         return args;
     }
+
+    /**
+     * Trova un endpoint
+     * @param url L'url dell'endpoint
+     * @param method Il metodo nel quale cercarlo. Se non specificato, cerca in tutti i metodi possibili
+     * @returns L'istanza dell'endpoint o undefined
+     */
+    protected findEndpoint(url: string, method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE') {
+        // Estrapolo i metodi dove cercare l'endpoint
+        const methods = (method == undefined) ? Object.keys(this.urlMap) : [ method ];
+
+        // Normalizzo l'url
+        url = url.split('?')[0];
+        url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
+        url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
+        url = (url === '/') ? '' : url;
+
+        // Divido l'url in più parti
+        const urlParts = url.split("/");
+        
+        for(const method of methods)
+            for(const endpoint of this.urlMap[method]) {
+                const patternParts = endpoint.url.split("/");
+                let found: boolean = true;
+
+                // Se hanno una lunghezza diversa, gli url non possono combaciare
+                if(urlParts.length !== patternParts.length)
+                    // Salto l'endpoint corrente
+                    continue;
+                
+                // Per ogni parte del pattern
+                for(let i=0; i<patternParts.length; i++) {
+                    const patternPart = patternParts[i];
+            
+                    // Se la parte inizia con i due punti
+                    if(patternPart.startsWith(":"))
+                        // Ignoro i parametri, che potrebbero cambiare valore
+                        continue;
+                    
+                    // Se la parte non corrisponde con l'url
+                    if(patternPart !== urlParts[i]) {
+                        // Esco dal ciclo
+                        found = false;
+                        break;
+                    }
+                }
+
+                // Se l'url coincide          
+                if(found)
+                    // Restituisco l'endpoint
+                    return endpoint;
+            }
+    }
+
+    
 
     /**
      * Ottiene un'array di websocket con i relativi dati collegati
@@ -1674,4 +1661,50 @@ export default class RestApi<T> {
         
         return id;
     }
+
+
+
+    /**
+     * Permette di impostare il mime type della risposta da restituire
+     * @param responseType Il nome del mime type, ad esempio: application/json
+     * @param strictCheck Indica se verificare la presenza del formattatore
+     */
+    public setResponseType(responseType: string, strictCheck: boolean = true) {
+        // Dichiaro il flag: se strictCheck è false, il flag è già a true
+        let found: boolean = !strictCheck;
+        
+        // Se è necessario uno strictCheck
+        if(strictCheck)
+            for(const formatterName in this.formatters) {
+                const formatter = this.formatters[formatterName];
+
+                if(formatter.toBuffer != undefined && (formatter.check != undefined && formatter.check(responseType)) || formatterName === responseType) {
+                    found = true;
+                    break;
+                }
+            }
+
+        // Se non l'ho trovato, sollevo un'errore
+        if(!found)
+            throw new Error('Formatter for "' + responseType + '" mime type not found');
+
+        // Imposto il tipo di risposta
+        this.responseType = responseType;
+    }
+
+    /**
+     * Permette di aggiungere un parser di un mime type
+     * @param contentType Il mime type del quale si occupa il formattatore
+     * @param parser Il parser con le sue relative funzioni
+     * @param strictCheck Indica se verificare di non sovrascrivere formattatori già esistenti
+     */
+    public addParser(contentType: string, parser: Formatter, strictCheck: boolean = true) {
+        // Se necessario, controllo se il formattatore è già presente
+        if(strictCheck && this.formatters[contentType] != undefined)
+            throw new Error('The formatter "' + contentType + '" is already present');
+
+        // Imposto il formattatore
+        this.formatters[contentType] = parser;
+    }
+    
 }
