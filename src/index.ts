@@ -1,11 +1,11 @@
-import SparkApi from './classes/SparkApi';
+import DedaloApi from './classes/DedaloApi';
 import Controller from './classes/Controller';
-import SparkException from './classes/SparkException';
+import DedaloException from './classes/DedaloException';
 
 import Argument from './interfaces/Argument';
 import { ClusterMessage } from './interfaces/ClusterMessage';
 import { ClusterResponse } from './interfaces/ClusterResponse';
-import SparkOptions from './interfaces/SparkOptions';
+import Options from './interfaces/Options';
 import EndpointData from './interfaces/EndpointData';
 import File from './interfaces/File';
 import Formatter from './interfaces/Formatter';
@@ -29,8 +29,8 @@ import AuthCheck from './decorators/Auth/AuthCheck';
 import NoAuthCheck from './decorators/Auth/NoAuthCheck';
 
 
-export { SparkApi as RestApi, Controller, SparkException }
-export { Argument, ClusterMessage, ClusterResponse, Formatter, File, SparkOptions as RestOptions, EndpointData, FunctionData, WebsocketData, WebsocketMessage }
+export { DedaloApi as RestApi, Controller, DedaloException }
+export { Argument, ClusterMessage, ClusterResponse, Formatter, File, Options as RestOptions, EndpointData, FunctionData, WebsocketData, WebsocketMessage }
 export { Url }
 export { Get, Post, Put, Patch, Delete }
 export { FromParams, FromQuery, FromBody }

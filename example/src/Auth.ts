@@ -4,7 +4,7 @@ import {
     Get, Post, Put, Patch, Delete,
     FromParams, FromQuery, FromBody,
     File,
-    SparkException
+    DedaloException
 } from "../../src";
 
 export class Auth extends Controller<Common> {
@@ -20,7 +20,7 @@ export class Auth extends Controller<Common> {
      * An authorization function that don't allows access
      */
     public youCannotPass(): boolean {
-        // Giving back false, the SparkApi will raise a "UnauthorizatedException"
+        // Giving back false, the DedaloApi will raise a "UnauthorizatedException"
         return false;
     }
 
@@ -28,7 +28,7 @@ export class Auth extends Controller<Common> {
      * An authorization function that don't allows access with custom message
      */
     public alsoExplainWhy() {
-        throw new SparkException('I still don\'t like your name', 400);
+        throw new DedaloException('I still don\'t like your name', 400);
     }
 
 }

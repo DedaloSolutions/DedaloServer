@@ -1,7 +1,7 @@
 import Controller from "../classes/Controller"
-import SparkException from "../classes/SparkException"
+import DedaloException from "../classes/DedaloException"
 
-export default interface SparkOptions<T> {
+export default interface Options<T> {
     url?: string,
     controllers: Array<typeof Controller<T>>,
     responseType?: string,

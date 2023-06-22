@@ -1,4 +1,4 @@
-# Spark API
+# Dedalo API
 
 A simple base for build rest apis using HTTP, HTTPS and Websocket protocols; written in typescript.
 
@@ -11,6 +11,7 @@ A simple base for build rest apis using HTTP, HTTPS and Websocket protocols; wri
 
 - [typescript](https://www.npmjs.com/package/typescript)
 - [ts-node](https://www.npmjs.com/package/ts-node)
+- [nodemon](https://www.npmjs.com/package/nodemon)
 - [@types/ws](https://www.npmjs.com/package/@types/ws)
 
 </br>
@@ -20,13 +21,13 @@ A simple base for build rest apis using HTTP, HTTPS and Websocket protocols; wri
 1. Clone the repository:
 
    ```bash
-   git clone https://github.com/elix01/SparkAPI.git
+   git clone https://github.com/elix01/DedaloAPI.git
    ```
 
 2. Install the dependencies:
 
    ```bash
-   cd SparkAPI && npm install
+   cd DedaloAPI && npm install
    ```
 
 3. Build the project:

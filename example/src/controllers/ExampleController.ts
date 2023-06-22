@@ -4,7 +4,7 @@ import {
     Get, Post, Put, Patch, Delete,
     FromParams, FromQuery, FromBody,
     File,
-    SparkException,
+    DedaloException,
     AuthCheck
 } from "../../../src";
 
@@ -46,7 +46,7 @@ export class ExampleController extends Controller<Common> {
      */
     @Get('/teapot')
     public teapot() {
-        throw new SparkException('Oh no, I\'m a teapot!', 418);
+        throw new DedaloException('Oh no, I\'m a teapot!', 418);
     }
 
     /**
@@ -54,7 +54,7 @@ export class ExampleController extends Controller<Common> {
      */
     @Get('/name')
     public name() {
-        throw new SparkException({ message: 'I don\'t like your name', field: 'name' }, 200);
+        throw new DedaloException({ message: 'I don\'t like your name', field: 'name' }, 200);
     }
 
     

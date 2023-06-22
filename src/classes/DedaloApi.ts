@@ -9,12 +9,12 @@ import { cpus } from 'node:os';
 import { WebSocketServer, WebSocket } from 'ws';
 
 import Controller from './Controller';
-import SparkException from './SparkException';
+import DedaloException from './DedaloException';
 
 import Argument from '../interfaces/Argument';
 import { ClusterMessage } from '../interfaces/ClusterMessage';
 import { ClusterResponse } from '../interfaces/ClusterResponse';
-import SparkOptions from '../interfaces/SparkOptions';
+import Options from '../interfaces/Options';
 import EndpointData from '../interfaces/EndpointData';
 import FunctionData from '../interfaces/FunctionData';
 import WebsocketData from '../interfaces/WebsocketData';
@@ -29,17 +29,17 @@ import Formatter from '../interfaces/Formatter';
 
 
 // Eccezioni
-const MethodOrUrlUndefinedException = new SparkException('Method or url not defined', 500);
-const UrlNotFoundException = new SparkException('Not found', 404);
-const UnauthorizatedException = new SparkException('Authentication not valid', 401);
-const CannotHandleRequestException = new SparkException('The server could\'t understand the request', 400);
-const GenericException = new SparkException('Internal Server Error', 500);
-const CannotDeserializeException = new SparkException('Impossible to parse body', 500);
-const CannotSerializeException = new SparkException('Impossible to serialize response', 500);
-const MissingParameterException = new SparkException('Parameter missing', 400);
+const MethodOrUrlUndefinedException = new DedaloException('Method or url not defined', 500);
+const UrlNotFoundException = new DedaloException('Not found', 404);
+const UnauthorizatedException = new DedaloException('Authentication not valid', 401);
+const CannotHandleRequestException = new DedaloException('The server could\'t understand the request', 400);
+const GenericException = new DedaloException('Internal Server Error', 500);
+const CannotDeserializeException = new DedaloException('Impossible to parse body', 500);
+const CannotSerializeException = new DedaloException('Impossible to serialize response', 500);
+const MissingParameterException = new DedaloException('Parameter missing', 400);
 
 
-export default class SparkApi<T> {
+export default class DedaloApi<T> {
     // Opzioni generiche
     protected url: string; // L'url iniziale delle api
     protected responseType: string = 'application/json'; // Il tipo di risposta da restituire 
@@ -102,7 +102,7 @@ export default class SparkApi<T> {
 
                 // Se non c'è, non so come parsare il contenuto
                 if(boundaryStr == undefined)
-                    throw new SparkException('Cannot get boundary of form-data', 400);
+                    throw new DedaloException('Cannot get boundary of form-data', 400);
 
                 // Ottengo boundary e ritorno a capo come buffers
                 const returnLine = Buffer.from('\r\n');
@@ -339,7 +339,7 @@ export default class SparkApi<T> {
      * @param authOpt Le opzioni di default per l'autenticazione
      * @param arrController I controller da inserire nelle RestApi
      */
-    constructor(options: SparkOptions<T>) {
+    constructor(options: Options<T>) {
         // Formatto correttamente l'url
         options.url = (options.url == undefined) ? '/' : options.url;
         options.url = options.url.startsWith('/') ? options.url.slice(1) : options.url; // Rimuovo lo slash iniziale
@@ -646,7 +646,7 @@ export default class SparkApi<T> {
     
                 // Genero un ID univoco per il websocket
                 while(true) {
-                    wsData.id = SparkApi.generateId();
+                    wsData.id = DedaloApi.generateId();
     
                     if(wsData.id !== 'broadcast') {
                         const isAvailable = await new Promise<boolean>(
@@ -655,7 +655,7 @@ export default class SparkApi<T> {
                                 let messageId: string | undefined = undefined;
 
                                 while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                                    messageId = SparkApi.generateId();
+                                    messageId = DedaloApi.generateId();
                                 
                                 // Se il cluster è abilitato e sono un processo figlio
                                 if(this.clusterOpt.enabled) {
@@ -902,13 +902,13 @@ export default class SparkApi<T> {
             throw CannotHandleRequestException;
         } catch (exception: any) {
             if(exception instanceof Error) 
-                exception = new SparkException(exception.message, 500);
+                exception = new DedaloException(exception.message, 500);
             else if(typeof exception === 'string')
-                exception = new SparkException(exception, 500);
-            else if(!(exception instanceof SparkException))
+                exception = new DedaloException(exception, 500);
+            else if(!(exception instanceof DedaloException))
                 exception = GenericException;
 
-            if(exception instanceof SparkException) {
+            if(exception instanceof DedaloException) {
                 // Stampo l'errore nella richiesta HTTP
                 const result = await this.serialize(this.formatError(exception));
 
@@ -960,7 +960,7 @@ export default class SparkApi<T> {
                 console.log('[' + process.pid + '] Websocket request ' + messageHeader.method + ' to "' + messageHeader.url + '"');
 
             if(messageHeader.method != 'GET' && messageHeader.method !== 'POST' && messageHeader.method !== 'PUT' && messageHeader.method !== 'PATCH' && messageHeader.method !== 'DELETE')
-                throw new SparkException(''); // TODO: Aggiungere try and catch
+                throw new DedaloException(''); // TODO: Aggiungere try and catch
 
             // Richiamo la funzione
             const result = await this.call(messageHeader.method, url, body, wsData.common);
@@ -972,13 +972,13 @@ export default class SparkApi<T> {
             wsData.ws.send(Buffer.concat([ headerBuffer, this.websocketBoundary, result.content ]));
         } catch (exception: any) {
             if(exception instanceof Error) 
-                exception = new SparkException(exception.message, 500);
+                exception = new DedaloException(exception.message, 500);
             else if(typeof exception === 'string')
-                exception = new SparkException(exception, 500);
-            else if(!(exception instanceof SparkException))
+                exception = new DedaloException(exception, 500);
+            else if(!(exception instanceof DedaloException))
                 exception = GenericException;
 
-            if(exception instanceof SparkException) {
+            if(exception instanceof DedaloException) {
                 // Stampo l'errore sul websocket
                 const content = await this.serialize(this.formatError(exception), this.responseType);
 
@@ -1000,7 +1000,7 @@ export default class SparkApi<T> {
      * Formatta l'eccezione
      * @param exception L'eccezione da formattare
      */
-    protected formatError(exception: SparkException) {
+    protected formatError(exception: DedaloException) {
         return {
             message: exception.getMessage(),
             field: exception.getField()
@@ -1153,7 +1153,7 @@ export default class SparkApi<T> {
                 };
             } catch (exception: any) {
                 // Se è un'eccezione delle API
-                if(exception instanceof SparkException) {
+                if(exception instanceof DedaloException) {
                     // Stampo l'errore nella richiesta HTTP
                     const content = await this.serialize(this.formatError(exception), this.responseType);
 
@@ -1167,13 +1167,13 @@ export default class SparkApi<T> {
             }
         } catch (exception: any) {
             if(exception instanceof Error) 
-                exception = new SparkException(exception.message, 500);
+                exception = new DedaloException(exception.message, 500);
             else if(typeof exception === 'string')
-                exception = new SparkException(exception, 500);
-            else if(!(exception instanceof SparkException))
+                exception = new DedaloException(exception, 500);
+            else if(!(exception instanceof DedaloException))
                 exception = GenericException;
 
-            if(exception instanceof SparkException) {
+            if(exception instanceof DedaloException) {
                 // Stampo l'errore nella richiesta HTTP
                 const content = await this.serialize(this.formatError(exception), this.responseType);
 
@@ -1412,7 +1412,7 @@ export default class SparkApi<T> {
                         let messageId: string | undefined = undefined;
 
                         while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                            messageId = SparkApi.generateId();
+                            messageId = DedaloApi.generateId();
                         
                         // Aggiungo il messaggio all'array
                         this.clusterMessages.push({
@@ -1512,7 +1512,7 @@ export default class SparkApi<T> {
                                             let messageId: string | undefined = undefined;
     
                                             while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                                                messageId = SparkApi.generateId();
+                                                messageId = DedaloApi.generateId();
                                             
                                             // Inizializzo il messaggio
                                             const message: ClusterMessage = {
@@ -1568,7 +1568,7 @@ export default class SparkApi<T> {
                                             let messageId: string | undefined = undefined;
     
                                             while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                                                messageId = SparkApi.generateId();
+                                                messageId = DedaloApi.generateId();
                                             
                                             // Inizializzo il messaggio
                                             const message: ClusterMessage = {
