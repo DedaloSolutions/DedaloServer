@@ -91,108 +91,144 @@ export default class RestApi<T> {
                 return contentType.startsWith('multipart/form-data');
             },
             fromBuffer: (value, contentType: string) => {
+                const str = value.toString();
+
                 // Dichiaro i due oggetti che restituirò alla fine della funzione
                 const fields: { [key: string]: any } = {};
                 
                 // Ottengo il "boundary", cioè il valore secondo cui dividere il body
                 const match = contentType.match(/(?:boundary=)([\w-]+)/);
-                const boundary = (match && match.length > 1) ? match[1] : undefined;
-                
+                const boundaryStr = (match && match.length > 1) ? match[1] : undefined;
+
                 // Se non c'è, non so come parsare il contenuto
-                if(boundary == undefined)
+                if(boundaryStr == undefined)
                     throw new RestException('Cannot get boundary of form-data', 400);
 
                 // Ottengo boundary e ritorno a capo come buffers
-                const bufferBoundary = Buffer.from(boundary);
-                const bufferReturnLine = Buffer.from('\r\n\r\n');
+                const returnLine = Buffer.from('\r\n');
+                const doubleReturnLine = Buffer.concat([ returnLine, returnLine ]);
+                const boundary = Buffer.concat([ Buffer.from('--' + boundaryStr), returnLine ]);
 
                 // Dichiaro un indice di inizio per la ricerca all'interno del buffer
                 let startIndex: number = -1;
 
                 while(startIndex < value.length) {
                     // Cerco l'istanza successiva della stringa boundary
-                    startIndex = value.indexOf(bufferBoundary, startIndex + 1);
+                    startIndex = value.indexOf(boundary, startIndex + 1);
+
+                    // 
+                    if(startIndex === -1)
+                        break;
 
                     // Trovo l'istanza successiva della stringa boundary
-                    const endIndex = value.indexOf(bufferBoundary, startIndex + 1) - 1;
-                    
+                    let endIndex = value.indexOf(boundary, startIndex + 1);
+
                     // Se è -1, allora è la fine del contenuto
-                    if(endIndex === -2)
-                        break;
+                    if(endIndex === -1)
+                        endIndex = value.length;
                     
                     // Estrapolo l'intestazione
-                    const endHeader = value.indexOf(bufferReturnLine, startIndex); // Trovo l'indice di divisione per l'intestazione
-                    const bufferHeader = value.slice(startIndex + bufferBoundary.length + 2, endHeader); // Ottengo dall'inizio parte (startIndex), saltando divisore e a capo (+2), fino alla fine dell'header
-                    const header = bufferHeader.toString();
+                    const endHeader = value.indexOf(doubleReturnLine, startIndex); // Trovo l'indice di divisione per l'intestazione
+                    const bufferHeader = value.slice(startIndex + boundary.length, endHeader); // Ottengo dall'inizio parte (startIndex), saltando divisore e a capo (+2), fino alla fine dell'header
+                    const headersArr = bufferHeader.toString().split('\r\n');
 
                     // Dichiaro l'oggetto che andrà a contenere le informazioni dell'header
-                    const info: { [key: string]: string } = {};
+                    const headers: { [key: string]: { value: string, parameters: { [key: string]: string | number } } } = {};
 
                     // Divido per ogni parte
-                    for(const line of header.split('\r\n'))
-                        for(let part of line.split(';')) {
-                            // Mi assicuro di non avere spazi all'inizio o alla fine
-                            part = part.trim();
+                    for(const header of headersArr) {
+                        // Ottengo il nome e il valore dell'header
+                        const headerData = header.split(';', 1)[0];
+                        const splittedHeaderData = headerData.split(':');
+                        const name: string = splittedHeaderData[0].trim().toLowerCase();
+                        const value: string = splittedHeaderData[1].trim().toLowerCase();
 
-                            // Divido per = la parte
-                            let isUriData: boolean = true;
-                            let splitted = part.split('=');
+                        // Estrapolo la stringa di parametri
+                        const parameters: { [key: string]: string | number } = {};
+                        const parametersStr = header.substring(headerData.length + ';'.length);
 
-                            // Se trovo solo un risultato, non si tratta di data uri
-                            if(splitted.length === 1) {
-                                // Divido per :
-                                splitted = part.split(':');
+                        let index: number = 0;
+                        
+                        while(index < parametersStr.length) {
+                            // Estrapolo il nome del parametro
+                            let name: string = '';
 
-                                // Imposto il flag
-                                isUriData = false;
+                            while(parametersStr[index] !== '=') {
+                                name += parametersStr[index];
+                                index++;
                             }
-                            
-                            // Estrapolo nome e valore della variabile corrente
-                            const name = splitted[0].trim().toLowerCase();
-                            const value = decodeURIComponent(splitted[1].substring((isUriData ? 1 : 0), splitted[1].length -(isUriData ? 1 : 0))).trim();
 
-                            // Se è content-disposition, ignoro la variabile
-                            if(name === 'content-disposition')
-                                continue;
-                            
-                            // Inserisco in "info"
-                            info[name] = value;
+                            // Estrapolo il valore del parametro
+                            let value: string = '';
+                            let insideQuotation: boolean = false;
+
+                            while(true) {
+                                // Salto "="
+                                index++;
+
+                                // Utilizzo un boolean per sapere se considerare o meno il carattere di fine ";"
+                                if(parametersStr[index] === '"') {
+                                    insideQuotation = !insideQuotation;
+                                    continue;
+                                }
+
+                                // Se il carattere è ";" e non sono tra virgolette, oppure sono alla fine dei parametri
+                                if(parametersStr[index] === ';' && !insideQuotation || index >= parametersStr.length - 1)
+                                    // Esco
+                                    break;
+
+                                // Aggiungo il carattere corrente
+                                value += parametersStr[index];
+                            }
+
+                            // Salto la ";"
+                            index++;
+
+                            // Inserisco il parametro
+                            parameters[name.trim().toLowerCase()] = value;
                         }
+
+                        // Inserisco l'header
+                        headers[name] = { value, parameters }
+                    }
+
                     
                     // Estrapolo il contenuto
-                    const bufferContent = value.slice(endHeader + bufferReturnLine.length, endIndex - 3); // Ottengo dalla fine dell'header, saltando il divisore, fino alla fine della parte saltando "-\r\n" (-3)
+                    const bufferContent = value.slice(endHeader + doubleReturnLine.length, endIndex); // Ottengo dalla fine dell'header, saltando il divisore, fino alla fine della parte saltando "-\r\n" (-3)
 
                     // Ottengo il contenuto
                     let content: any;
-
+                    
                     // Se non è un file
-                    if(info.filename == undefined) 
+                    if(headers['content-disposition'].parameters.filename == undefined) 
                         // Il contenuto è di tipo URI
                         content = decodeURIComponent(bufferContent.toString())
-                    else {
+                    else
                         // Il contenuto sono i metadati trovati e il contenuto
                         content = {
-                            ...info,
+                            fileName: headers['content-disposition'].parameters.filename,
+                            contentType: headers['content-type'].value,
                             data: bufferContent
                         }
 
-                        delete content.name;
-                    }
+                    // Estrapolo il nome della variabile corrente
+                    let name = headers['content-disposition'].parameters.name as string;
 
-                    // Se il nome finisce per "[]", si tratta di un'array
-                    if(info.name.endsWith('[]')) {
-                        // Rimuovo i "[]"
-                        info.name = info.name.substring(0, info.name.length - 2);
+                    // Se c'è già un'altro valore con lo stesso nome oppure il nome finisce per "[]"
+                    if(fields[name] != undefined || name.endsWith('[]')) {
+                        // Mi assicuro che il nome non termini con "[]"
+                        name = (name.endsWith('[]') ? name.substring(0, name.length - 2) : name);
 
-                        // Mi assicuro che l'array in "fields" sia inizializzato
-                        if(fields[info.name] == undefined)
-                            fields[info.name] = [];
+                        // Se non è un'array
+                        if(!Array.isArray(fields[name]))
+                            // Se è già presente un valore inizializzo un'array con il suddetto valore
+                            fields[name] = (fields[name] == undefined) ? [] : [ fields[name] ];
 
-                        // Inserisco la variabile nell'array
-                        fields[info.name].push(content);
+                        // Aggiungo il nuovo valore
+                        fields[name].push(content);
                     } else
-                        // Altrimenti lo inserisco direttamente in fields
-                        fields[info.name] = content;
+                        fields[name] = content;
+
                 }
                 
                 // Restituisco tutti i campi e file trovati

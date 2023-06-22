@@ -1,4 +1,4 @@
-import axios, { AxiosError } from "axios";
+import axios, { AxiosError, AxiosResponse } from "axios";
 import { WebSocket } from 'ws';
 import { ApiClient, unknownError } from "./classes/ApiClient"
 import { RestException } from "./classes/RestException";
@@ -58,24 +58,38 @@ export class AxiosClient extends ApiClient {
     }
 
 
-    protected async http(method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH", url: string, body: any): Promise<any> {
+    protected async http(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, body: any): Promise<any> {
         try {
+            // Dichiaro la variable per contenere la richiesta
+            let response: AxiosResponse<any, any> = undefined as any;
+
             // A seconda del metodo, richiamo la funzione adeguata
             switch(method) {
                 case 'GET':
-                    return (await axios.get(url, { params: body })).data;
-    
+                    response = await axios.get(url, { params: body, responseType: 'stream' });
+                    break;
+
                 case 'POST':
-                    return (await (axios.post(url, { body: body }))).data;
-    
+                    response = await axios.post(url, { body: body, responseType: 'document' });
+                    break;
+
                 case 'PUT':
-                    return (await (axios.put(url, { body: body }))).data;
-    
-                case 'DELETE':
-                    return (await (axios.put(url, { body: body }))).data;
+                    response = await axios.put(url, { body: body, responseType: 'stream' });
+                    break;
 
                 case 'PATCH':
-                    return (await (axios.patch(url, { body: body }))).data;
+                    response = await axios.patch(url, { body: body, responseType: 'stream' });
+                    break;
+
+                case 'DELETE':
+                    response = await axios.delete(url, { params: body, responseType: 'stream' });
+                    break;
+            }
+            
+            // Restituisco la risposta
+            return {
+                contentType: response.headers['content-type'],
+                data: Buffer.from(response.data)
             }
         } catch (error) {
             // Se è un'errore Axios

@@ -1,5 +1,5 @@
 export default interface File {
-    filename: string,
-    'content-type'?: string,
+    fileName: string,
+    contentType?: string,
     data: Buffer
 }

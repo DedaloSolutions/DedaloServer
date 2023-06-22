@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+ import { HttpClient } from '@angular/common/http';
 import { webSocket, WebSocketSubject } from 'rxjs/webSocket';
 
 import { ApiClient, unknownError } from "./classes/ApiClient"
@@ -140,7 +140,7 @@ export class CustomApiClient extends ApiClient {
             */
 
             // Altrimenti sollevo un'eccezione Rest per un errore sconosciuto
-            throw new RestException(unknownError);
+            throw unknownError;
         }
     }
 }

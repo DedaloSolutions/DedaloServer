@@ -4,6 +4,8 @@ import { ExampleController } from './controllers/ExampleController';
 import { AuthController } from './controllers/AuthController';
 import { Common } from "./common";
 import cluster from 'node:cluster';
+import * as BSON from 'bson';
+
 
 const api = new RestApi({
     url: '/',
@@ -15,6 +17,20 @@ const api = new RestApi({
     common: Common,
     log: true
 });
+
+// Aggiungo il formattatore bson
+api.addParser('application/bson', {
+    fromBuffer: (value, contentType) => {
+        return BSON.deserialize(value);
+    },
+    toBuffer: (value, contentType) => {
+        const buff = Buffer.from(BSON.serialize(value));
+        console.log(buff.length);
+        return buff;
+    }
+});
+
+//api.setResponseType('application/bson');
 
 
 

@@ -2,7 +2,7 @@ import { RestException } from './RestException';
 import { WebsocketData } from '../interfaces/WebsocketData';
 import { WebsocketResponse } from '../interfaces/WebsocketResponse';
 import { ApiClientOptions } from '../interfaces/ApiClientOptions';
-import Formatters from '../interfaces/Formatter';
+import Formatter from '../interfaces/Formatter';
 
 // Errori
 export const timeoutError = new RestException('Timeout error', 500);
@@ -15,7 +15,7 @@ export abstract class ApiClient {
   protected readonly useSecureConnection: boolean;                           // Indica se usare una connessione sicura (https, wss) o meno (http, ws)
   protected readonly domain: string;                                         // Indica il dominio da utilizzare per la connessione
   protected readonly prefixApi: string = '/';                                // Indica il prefisso da aggiungere alle richieste API
-  protected readonly contentType: string = 'application/json';               // Indica che tipo di protocollo seguire
+  protected contentType: string = 'application/json';                        // Indica che tipo di protocollo seguire
   
   private readonly log: boolean = true;                                      // Indica se stampare dei messaggi informativi a console
   private readonly reconnectTimeout: number = 5;                             // Indica il numero di secondi da attendere prima di tentare una nuova connessione,
@@ -24,7 +24,7 @@ export abstract class ApiClient {
   private readonly websocketContentType: string = 'application/json';        // Indica il protocollo da utilizzare per gli header
   
   // Tutti i formattatori disponibili
-  protected readonly formatters: Formatters = {
+  protected readonly formatters: { [contentType: string]: Formatter }  = {
     'application/json': {
       fromBuffer: (value) => {
         return JSON.parse(value.toString());
@@ -75,7 +75,7 @@ export abstract class ApiClient {
    * @param showLoading Opzionale, indica se mostrare l'overlay di caricamento o meno
    * @returns Il risultato della richiesta
    */
-  public async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, body: any): Promise<any> {
+  public async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, body: any = {}): Promise<any> {
     if(!this.wsFirstAttempt) {
       this.wsFirstAttempt = true;
       await this.connectWebsocket((this.useSecureConnection ? 'wss' : 'ws') + '://' + this.domain);
@@ -111,8 +111,8 @@ export abstract class ApiClient {
 
           // Richiamo la funzione per ottenere la risposta
           this.http(method, url, body).then(
-            (response) => {
-              resolve(response);
+            async (response) => {
+              resolve(await this.deserialize(response.data, response.contentType));
             }
           ).catch(
             (error) => {
@@ -248,7 +248,7 @@ export abstract class ApiClient {
               break;
           
           // Restituisco il valore restituito
-          return formatter.toBuffer(value);
+          return formatter.toBuffer(value, contentType);
       }
     }
 
@@ -411,12 +411,57 @@ export abstract class ApiClient {
 
 
   /**
+   * Permette di impostare il mime type della risposta da restituire
+   * @param contentType Il nome del mime type, ad esempio: application/json
+   * @param strictCheck Indica se verificare la presenza del formattatore
+   */
+  public setResponseType(contentType: string, strictCheck: boolean = true) {
+    // Dichiaro il flag: se strictCheck è false, il flag è già a true
+    let found: boolean = !strictCheck;
+    
+    // Se è necessario uno strictCheck
+    if(strictCheck)
+        for(const formatterName in this.formatters) {
+            const formatter = this.formatters[formatterName];
+
+            if(formatter.toBuffer != undefined && (formatter.check != undefined && formatter.check(contentType)) || formatterName === contentType) {
+                found = true;
+                break;
+            }
+        }
+
+    // Se non l'ho trovato, sollevo un'errore
+    if(!found)
+        throw new Error('Formatter for "' + contentType + '" mime type not found');
+
+    // Imposto il tipo di risposta
+    this.contentType = contentType;
+}
+
+  /**
+   * Permette di aggiungere un parser di un mime type
+   * @param contentType Il mime type del quale si occupa il formattatore
+   * @param parser Il parser con le sue relative funzioni
+   * @param strictCheck Indica se verificare di non sovrascrivere formattatori già esistenti
+   */
+  public addParser(contentType: string, parser: Formatter, strictCheck: boolean = true) {
+      // Se necessario, controllo se il formattatore è già presente
+      if(strictCheck && this.formatters[contentType] != undefined)
+          throw new Error('The formatter "' + contentType + '" is already present');
+
+      // Imposto il formattatore
+      this.formatters[contentType] = parser;
+  }
+
+
+
+  /**
    * Esegue una chiamata HTTP
    * @param method Il metodo della chiamata HTTP
    * @param url L'url al quale eseguire la chiamata HTTP
    * @param body Il body da allegare alla chiamata HTTP
    */
-  protected abstract http(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, body: any): Promise<any>;
+  protected abstract http(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, body: any): Promise<{ contentType?: string, data: Buffer }>;
 
 
   /**
