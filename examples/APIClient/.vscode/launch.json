@@ -5,7 +5,7 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "ts-node",
+            "name": "Debug",
             "type": "node",
             "request": "launch",
             "args": [
@@ -16,7 +16,19 @@
                 "ts-node/register"
             ],
             "cwd": "${workspaceRoot}",
-            "protocol": "inspector",
+            "internalConsoleOptions": "openOnSessionStart"
+        },
+        {
+            "name": "Debug with Nodemon",
+            "type": "node",
+            "request": "launch",
+            "args": [
+                "index.ts"
+            ],
+            "runtimeArgs": [
+                "${workspaceFolder}/node_modules/nodemon/bin/nodemon.js",
+            ],
+            "cwd": "${workspaceRoot}",
             "internalConsoleOptions": "openOnSessionStart"
         }
     ]

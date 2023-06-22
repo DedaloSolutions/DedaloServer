@@ -881,7 +881,7 @@ export default class RestApi<T> {
 
 
             // Se il metodo è uno gestito dagli endpoint
-            if(request.method == 'GET' || request.method == 'POST' || request.method == 'PUT' || request.method == 'DELETE' || request.method == 'PATCH') {
+            if(request.method == 'GET' || request.method == 'POST' || request.method == 'PUT' || request.method == 'PATCH' || request.method == 'DELETE') {
                 // Loggo la richiesta
                 if(this.log)
                     console.log('[' + process.pid + '] HTTP request ' + request.method + ' to "' + request.url + '"');

@@ -1,8 +1,8 @@
 import "reflect-metadata";
-import { RestApi } from '../APIServer';
-import { ExampleController } from './controllers/ExampleController';
-import { AuthController } from './controllers/AuthController';
-import { Common } from "./common";
+import { RestApi } from './APIServer';
+import { ExampleController } from './src/controllers/ExampleController';
+import { AuthController } from './src/controllers/AuthController';
+import { Common } from "./src/common";
 import cluster from 'node:cluster';
 
 

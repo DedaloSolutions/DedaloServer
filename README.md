@@ -92,7 +92,7 @@ From there you can make an instance of ApiClient; the constructor supports 4 par
 - A boolean that indicates if the connection is secure or not
 - The domain to connect
 - The api prefix, that must be the same of the server
-- The protocol, that must be the same of the server
+- The protocol
 
 The ApiClient class will attempt to connect through websocket, if the connection is not possible, it will use the http method as backup.
 </br>
@@ -101,7 +101,9 @@ You can call the endpoints using the method **call** that takes three parameters
 - **The method** (from the HTTP nature of the endpoints)
 - **The url** of the controller and the endpoint
 - **The body** to send with the request
-  </br>
+- **The instance of the shared data** 
+
+</br>
 
 To handle the asynchronous events you can set and unset a callback function that takes two parameters, the **data** associated with the event and the **name** of the event. To do this you can use of **on** and **off** function, that takes the **name** of the event and the **callback** as parameters. It's possible to use the **\* (wild)** event as name to handle all possible events.
 
@@ -123,14 +125,12 @@ To handle the asynchronous events you can set and unset a callback function that
 
 </br>
 
-- Every function can have parameters that are populated automatically from the request's body.
+- Every function can have parameters that are populated automatically from the request's parameters, query data or body.
   If a parameter is optional, you must write the type of that parameter in union with **"undefined"**, for example: **public static function test(optionalParameter: string | undefined = undefined)**. Also, the API will try to understand if the type of the parameter passed by the request's body is compliant with the parameter of the function.
 
 </br>
 
 - Every request will have access to a **this** object, that will contain:
   - **body**: The request's body
-  - **shared** A custom object that will be shared between the authorization and endpoint functions, and **it will be kept during all the connection long**; useful with the authorization used along websocket. You can customize it's type by editing the **SharedType** at the start of RestApi.ts file.
-  - **websocketId** string, available only during an WebSocket request, rappresent the unique id of the session
-  - **getCookie** and **setCookie** functions, available only during an HTTP request
+  - **common** A custom object that will be shared between the authorization and endpoint functions, and **it will be kept during all the connection long**; useful with the authorization used along websocket. You can customize it's type by specifing the class in the **RestApi** configuration.
   - **api** variable, that contains the instance of the api

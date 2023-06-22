@@ -9,7 +9,7 @@
             "type": "node",
             "request": "launch",
             "args": [
-                "${workspaceFolder}/src/index.ts"
+                "${workspaceFolder}/index.ts"
             ],
             "runtimeArgs": [
                 "-r",
@@ -23,7 +23,9 @@
             "type": "node",
             "request": "launch",
             "args": [
-                "src/index.ts"
+                "--ignore",
+                "/examples/**/*",
+                "index.ts"
             ],
             "runtimeArgs": [
                 "${workspaceFolder}/node_modules/nodemon/bin/nodemon.js",
