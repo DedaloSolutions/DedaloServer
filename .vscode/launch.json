@@ -9,13 +9,13 @@
             "type": "node",
             "request": "launch",
             "args": [
-                "${workspaceFolder}/index.ts"
+                "index.ts"
             ],
             "runtimeArgs": [
                 "-r",
                 "ts-node/register"
             ],
-            "cwd": "${workspaceRoot}",
+            "cwd": "${workspaceRoot}/example",
             "internalConsoleOptions": "openOnSessionStart"
         },
         {
@@ -23,14 +23,12 @@
             "type": "node",
             "request": "launch",
             "args": [
-                "--ignore",
-                "/examples/**/*",
                 "index.ts"
             ],
             "runtimeArgs": [
-                "${workspaceFolder}/node_modules/nodemon/bin/nodemon.js",
+                "./node_modules/nodemon/bin/nodemon.js",
             ],
-            "cwd": "${workspaceRoot}",
+            "cwd": "${workspaceRoot}/example",
             "internalConsoleOptions": "openOnSessionStart"
         }
     ]

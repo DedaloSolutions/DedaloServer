@@ -1,0 +1,130 @@
+import { Common } from "../Common";
+import {
+    Controller, Url,
+    Get, Post, Put, Patch, Delete,
+    FromParams, FromQuery, FromBody,
+    File,
+    SparkException,
+    AuthCheck
+} from "../../../src";
+
+
+@Url()
+export class ExampleController extends Controller<Common> {
+    
+    /**
+     * Some classic hello world endpoints
+     */
+    @Get()
+    public get() {
+        return 'Hello world: Get';
+    }
+
+    @Post()
+    public post() {
+        return 'Hello world: Post';
+    }
+
+    @Put()
+    public put() {
+        return 'Hello world: Put';
+    }
+
+    @Patch()
+    public patch() {
+        return 'Hello world: Patch';
+    }
+
+    @Delete()
+    public delete() {
+        return 'Hello world: Delete';
+    }
+
+
+    /**
+     * A endpoint with a generic error
+     */
+    @Get('/teapot')
+    public teapot() {
+        throw new SparkException('Oh no, I\'m a teapot!', 418);
+    }
+
+    /**
+     * A endpoint with a more specifi error
+     */
+    @Get('/name')
+    public name() {
+        throw new SparkException({ message: 'I don\'t like your name', field: 'name' }, 200);
+    }
+
+    
+    /**
+     * A simple endpoint to return the data from the request
+     */
+    @Post('/echoData')
+    public echoData() {
+        return {
+            params: this.params,
+            query: this.query,
+            body: this.body
+        }
+    }
+
+    /**
+     * A simple endpoint to return a uploaded file
+     * @param file The file that has been uploaded
+     */
+    @Post('/echoFile')
+    public echoFile(file: File) {
+        this.contentType = file.contentType
+        return file.data;
+    }
+
+
+    /**
+     * Get the name from the "common"
+     */
+    @Get('/name')
+    public getName() {
+        // The "common" variable is just a empty object ({}) if you don't specify any class in the API constructor
+        // Keep in mind that the "common" keeps his value only with the websocket connections
+        return 'Your name is: ' + this.common.name;
+    }
+
+    /**
+     * Set the name from the "common"
+     */
+    public setName(name: string) {
+        this.common.name = name;
+        return 'Name setted';
+    }
+
+
+    /**
+     * A endpoint that overwrite the auth functions specified in the api creation
+     */
+    @AuthCheck(['youCannotPass'])
+    @Get('/secret')
+    public secret() {
+        return 'Shh, you can\'t read this!';
+    }
+
+
+    /**
+     * A endpoint with a parameter
+     * @param id The parameter: will be obtained from, in order, body, query data or parameter.
+     */
+    @Get('/:id')
+    public aParameter(id: string) {
+        return 'The received id: ' + id;
+    }
+
+    /**
+     * A endpoint with a parameter that will be obtained from the query data of the request
+     * @param id The parameter
+     */
+    @Get('/parameter')
+    public anotherParameter(@FromQuery() id: number) {
+        return 'The received id: ' + id;
+    }
+}

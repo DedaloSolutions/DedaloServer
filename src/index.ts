@@ -1,11 +1,11 @@
-import RestApi from './classes/RestApi';
+import SparkApi from './classes/SparkApi';
 import Controller from './classes/Controller';
-import RestException from './classes/RestException';
+import SparkException from './classes/SparkException';
 
 import Argument from './interfaces/Argument';
 import { ClusterMessage } from './interfaces/ClusterMessage';
 import { ClusterResponse } from './interfaces/ClusterResponse';
-import RestOptions from './interfaces/RestOptions';
+import SparkOptions from './interfaces/SparkOptions';
 import EndpointData from './interfaces/EndpointData';
 import File from './interfaces/File';
 import Formatter from './interfaces/Formatter';
@@ -29,10 +29,9 @@ import AuthCheck from './decorators/Auth/AuthCheck';
 import NoAuthCheck from './decorators/Auth/NoAuthCheck';
 
 
-
-export { RestApi, Controller, RestException }
-export { Argument, ClusterMessage, ClusterResponse, Formatter, File, RestOptions, EndpointData, FunctionData, WebsocketData, WebsocketMessage }
+export { SparkApi as RestApi, Controller, SparkException }
+export { Argument, ClusterMessage, ClusterResponse, Formatter, File, SparkOptions as RestOptions, EndpointData, FunctionData, WebsocketData, WebsocketMessage }
 export { Url }
-export { Get, Post, Put, Delete, Patch }
+export { Get, Post, Put, Patch, Delete }
 export { FromParams, FromQuery, FromBody }
 export { AuthCheck, NoAuthCheck }

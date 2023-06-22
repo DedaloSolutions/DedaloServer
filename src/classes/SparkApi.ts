@@ -9,12 +9,12 @@ import { cpus } from 'node:os';
 import { WebSocketServer, WebSocket } from 'ws';
 
 import Controller from './Controller';
-import RestException from './RestException';
+import SparkException from './SparkException';
 
 import Argument from '../interfaces/Argument';
 import { ClusterMessage } from '../interfaces/ClusterMessage';
 import { ClusterResponse } from '../interfaces/ClusterResponse';
-import RestOptions from '../interfaces/RestOptions';
+import SparkOptions from '../interfaces/SparkOptions';
 import EndpointData from '../interfaces/EndpointData';
 import FunctionData from '../interfaces/FunctionData';
 import WebsocketData from '../interfaces/WebsocketData';
@@ -29,17 +29,17 @@ import Formatter from '../interfaces/Formatter';
 
 
 // Eccezioni
-const MethodOrUrlUndefinedException = new RestException('Method or url not defined', 500);
-const UrlNotFoundException = new RestException('Not found', 404);
-const UnauthorizatedException = new RestException('Authentication not valid', 401);
-const CannotHandleRequestException = new RestException('The server could\'t understand the request', 400);
-const GenericException = new RestException('Internal Server Error', 500);
-const CannotDeserializeException = new RestException('Impossible to parse body', 500);
-const CannotSerializeException = new RestException('Impossible to serialize response', 500);
-const MissingParameterException = new RestException('Parameter missing', 400);
+const MethodOrUrlUndefinedException = new SparkException('Method or url not defined', 500);
+const UrlNotFoundException = new SparkException('Not found', 404);
+const UnauthorizatedException = new SparkException('Authentication not valid', 401);
+const CannotHandleRequestException = new SparkException('The server could\'t understand the request', 400);
+const GenericException = new SparkException('Internal Server Error', 500);
+const CannotDeserializeException = new SparkException('Impossible to parse body', 500);
+const CannotSerializeException = new SparkException('Impossible to serialize response', 500);
+const MissingParameterException = new SparkException('Parameter missing', 400);
 
 
-export default class RestApi<T> {
+export default class SparkApi<T> {
     // Opzioni generiche
     protected url: string; // L'url iniziale delle api
     protected responseType: string = 'application/json'; // Il tipo di risposta da restituire 
@@ -102,7 +102,7 @@ export default class RestApi<T> {
 
                 // Se non c'è, non so come parsare il contenuto
                 if(boundaryStr == undefined)
-                    throw new RestException('Cannot get boundary of form-data', 400);
+                    throw new SparkException('Cannot get boundary of form-data', 400);
 
                 // Ottengo boundary e ritorno a capo come buffers
                 const returnLine = Buffer.from('\r\n');
@@ -339,8 +339,9 @@ export default class RestApi<T> {
      * @param authOpt Le opzioni di default per l'autenticazione
      * @param arrController I controller da inserire nelle RestApi
      */
-    constructor(options: RestOptions<T>) {
+    constructor(options: SparkOptions<T>) {
         // Formatto correttamente l'url
+        options.url = (options.url == undefined) ? '/' : options.url;
         options.url = options.url.startsWith('/') ? options.url.slice(1) : options.url; // Rimuovo lo slash iniziale
         options.url = options.url.endsWith('/') ? options.url : options.url + '/'; // Aggiungo lo slash finale
         options.url = (options.url === '/') ? '' : options.url;
@@ -645,7 +646,7 @@ export default class RestApi<T> {
     
                 // Genero un ID univoco per il websocket
                 while(true) {
-                    wsData.id = RestApi.generateId();
+                    wsData.id = SparkApi.generateId();
     
                     if(wsData.id !== 'broadcast') {
                         const isAvailable = await new Promise<boolean>(
@@ -654,7 +655,7 @@ export default class RestApi<T> {
                                 let messageId: string | undefined = undefined;
 
                                 while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                                    messageId = RestApi.generateId();
+                                    messageId = SparkApi.generateId();
                                 
                                 // Se il cluster è abilitato e sono un processo figlio
                                 if(this.clusterOpt.enabled) {
@@ -901,13 +902,13 @@ export default class RestApi<T> {
             throw CannotHandleRequestException;
         } catch (exception: any) {
             if(exception instanceof Error) 
-                exception = new RestException(exception.message, 500);
+                exception = new SparkException(exception.message, 500);
             else if(typeof exception === 'string')
-                exception = new RestException(exception, 500);
-            else if(!(exception instanceof RestException))
+                exception = new SparkException(exception, 500);
+            else if(!(exception instanceof SparkException))
                 exception = GenericException;
 
-            if(exception instanceof RestException) {
+            if(exception instanceof SparkException) {
                 // Stampo l'errore nella richiesta HTTP
                 const result = await this.serialize(this.formatError(exception));
 
@@ -959,7 +960,7 @@ export default class RestApi<T> {
                 console.log('[' + process.pid + '] Websocket request ' + messageHeader.method + ' to "' + messageHeader.url + '"');
 
             if(messageHeader.method != 'GET' && messageHeader.method !== 'POST' && messageHeader.method !== 'PUT' && messageHeader.method !== 'PATCH' && messageHeader.method !== 'DELETE')
-                throw new RestException(''); // TODO: Aggiungere try and catch
+                throw new SparkException(''); // TODO: Aggiungere try and catch
 
             // Richiamo la funzione
             const result = await this.call(messageHeader.method, url, body, wsData.common);
@@ -971,13 +972,13 @@ export default class RestApi<T> {
             wsData.ws.send(Buffer.concat([ headerBuffer, this.websocketBoundary, result.content ]));
         } catch (exception: any) {
             if(exception instanceof Error) 
-                exception = new RestException(exception.message, 500);
+                exception = new SparkException(exception.message, 500);
             else if(typeof exception === 'string')
-                exception = new RestException(exception, 500);
-            else if(!(exception instanceof RestException))
+                exception = new SparkException(exception, 500);
+            else if(!(exception instanceof SparkException))
                 exception = GenericException;
 
-            if(exception instanceof RestException) {
+            if(exception instanceof SparkException) {
                 // Stampo l'errore sul websocket
                 const content = await this.serialize(this.formatError(exception), this.responseType);
 
@@ -999,7 +1000,7 @@ export default class RestApi<T> {
      * Formatta l'eccezione
      * @param exception L'eccezione da formattare
      */
-    protected formatError(exception: RestException) {
+    protected formatError(exception: SparkException) {
         return {
             message: exception.getMessage(),
             field: exception.getField()
@@ -1066,9 +1067,6 @@ export default class RestApi<T> {
                 }
             }
         
-            // Mi assicuro che "common" sia inizializzato
-            common = (this.common == undefined) ? undefined : new this.common();
-
             // Inizializzo il "this" da utilizzare con la funzione
             const tmpThis: any = {
                 api: this,
@@ -1076,7 +1074,7 @@ export default class RestApi<T> {
                 query,
                 body,
                 contentType: this.responseType,
-                common,
+                common: (this.common == undefined) ? {} : new this.common()
             }
 
             // Per ogni funzione presente nel controller
@@ -1155,7 +1153,7 @@ export default class RestApi<T> {
                 };
             } catch (exception: any) {
                 // Se è un'eccezione delle API
-                if(exception instanceof RestException) {
+                if(exception instanceof SparkException) {
                     // Stampo l'errore nella richiesta HTTP
                     const content = await this.serialize(this.formatError(exception), this.responseType);
 
@@ -1169,13 +1167,13 @@ export default class RestApi<T> {
             }
         } catch (exception: any) {
             if(exception instanceof Error) 
-                exception = new RestException(exception.message, 500);
+                exception = new SparkException(exception.message, 500);
             else if(typeof exception === 'string')
-                exception = new RestException(exception, 500);
-            else if(!(exception instanceof RestException))
+                exception = new SparkException(exception, 500);
+            else if(!(exception instanceof SparkException))
                 exception = GenericException;
 
-            if(exception instanceof RestException) {
+            if(exception instanceof SparkException) {
                 // Stampo l'errore nella richiesta HTTP
                 const content = await this.serialize(this.formatError(exception), this.responseType);
 
@@ -1414,7 +1412,7 @@ export default class RestApi<T> {
                         let messageId: string | undefined = undefined;
 
                         while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                            messageId = RestApi.generateId();
+                            messageId = SparkApi.generateId();
                         
                         // Aggiungo il messaggio all'array
                         this.clusterMessages.push({
@@ -1514,7 +1512,7 @@ export default class RestApi<T> {
                                             let messageId: string | undefined = undefined;
     
                                             while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                                                messageId = RestApi.generateId();
+                                                messageId = SparkApi.generateId();
                                             
                                             // Inizializzo il messaggio
                                             const message: ClusterMessage = {
@@ -1570,7 +1568,7 @@ export default class RestApi<T> {
                                             let messageId: string | undefined = undefined;
     
                                             while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                                                messageId = RestApi.generateId();
+                                                messageId = SparkApi.generateId();
                                             
                                             // Inizializzo il messaggio
                                             const message: ClusterMessage = {

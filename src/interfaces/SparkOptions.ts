@@ -1,8 +1,8 @@
 import Controller from "../classes/Controller"
-import RestException from "../classes/RestException"
+import SparkException from "../classes/SparkException"
 
-export default interface RestOptions<T> {
-    url: string,
+export default interface SparkOptions<T> {
+    url?: string,
     controllers: Array<typeof Controller<T>>,
     responseType?: string,
     maxPostLength?: number, 

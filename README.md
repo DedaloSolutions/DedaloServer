@@ -1,6 +1,6 @@
-# REST API
+# Spark API
 
-A simple base for build a RestApi using HTTP, HTTPS and Websocket protocols; written in typescript.
+A simple base for build rest apis using HTTP, HTTPS and Websocket protocols; written in typescript.
 
 ## Dependencies
 
@@ -20,13 +20,13 @@ A simple base for build a RestApi using HTTP, HTTPS and Websocket protocols; wri
 1. Clone the repository:
 
    ```bash
-   git clone https://github.com/elix01/${repository_name}.git
+   git clone https://github.com/elix01/SparkAPI.git
    ```
 
 2. Install the dependencies:
 
    ```bash
-   cd ${repository_name} && npm install
+   cd SparkAPI && npm install
    ```
 
 3. Build the project:
@@ -44,16 +44,51 @@ A simple base for build a RestApi using HTTP, HTTPS and Websocket protocols; wri
 
 ## Controllers and endpoints
 
-- **Add controllers in the /src/controllers directory.** There is already an ExampleController.ts file that shows how to make a simple controller with a GET endpoint. You can try it running the project and browsing **http://localhost**.
+- **Add a controller class** There is already an ExampleController.ts file in the **examples** that shows how to make a simple controller. You must write a class that extends the **Controller** class and has a **@Url** decorator before the class declaration.
 
-- **Add the controller and his url in the index.ts file.** You can add it to the array into the RestApi's instance creation.
-
-- **Add a endpoint**, inserting a **public**, **not static** function in the controller, then add to it a decorator with the url of the endpoint as parameter. The decorators available are:
+- **Add some endpoints**: insert a **public** and **not static** function in the controller, then add to it a decorator with the url of the endpoint as parameter. The decorators available are:
   - @Get()
   - @Post()
   - @Put()
   - @Patch()
   - @Delete()
+  
+  These decorators accept a optional parameter (that has the default value of **"/"**) that is the url of the endpoint. A **url** can have some parameters, in the form of **:parameterName**; for example: /users/:id.
+
+  </br>
+
+  Every parameters specified in the **endpoint function** will be automatically popolated from the request's **url** parameters, query data or body. The priority order is:
+  - From body
+  - From query data
+  - From url parameters
+
+  </br>
+
+  To specify the **parameter origin** you can use one of the following decorators:
+  - FromBody()
+  - FromQuery()
+  - FromParams()
+
+  </br>
+
+  You can also specify the **name** that the variable has **in the request's data**.
+
+  If a parameter is optional, you must write the type of that parameter in union with **"undefined"**, for example:
+
+  ```typescript
+  public static function test(optionalParameter: string | undefined = undefined)
+  ```
+  
+  If a required parameter, (that is it cannot be undefined and does not have a default value) is missing in the request's data a **MissingParameterException** will be raised.
+
+  Every request will have access to a **this** object, that will contain:
+  - **params**: The parameters in the url
+  - **query**: The data retrived by the query string in the request's url
+  - **body**: The request's body
+  - **api**: variable, that contains the instance of the api
+  - **common**: A custom object that will be shared between the authorization and endpoint functions, and **it will be kept during all the connection long**; useful with the authorization used along websocket. You can customize it's type by specifing the class in the **api constructor**
+
+- **Add the controller to the api instance** You can add it to the array into the RestApi's instance creation.
 
 </br>
 
@@ -63,7 +98,7 @@ The API offer an a authorization system:
 
 - You can define, in the API constructor, under **auth property**:
   - **The class** that will contain all the function for authorize the call of an endpoint
-  - **The names of the functions that will be called before every endpoint** (excepts the ones with **@noAuthCheck** decorator). The parameters will be populated from the request's body.
+  - **The names of the functions that will be called before every endpoint** (excepts the ones with **@noAuthCheck** decorator). The parameters will be populated from the request's data as the endpoints.
   - **If the check must pass on every auth function, or if one it's enough.** You can set it through **mustHaveConfirmFromAll** boolean.
 - The authorization can be overwritten by the:
   - **@authCheck** decorator, that require the names of the function to call and, optionally, if all must pass
@@ -75,7 +110,7 @@ The API offer an a authorization system:
 
 The API offer supports to asynchronous events:
 
-- To get all the websockets **shared object** and their **id**, you can call the function **getWebsockets** from the api instance.
+- To get all the websockets **metadata object** and their **id**, you can call the function **getWebsockets** from the api instance.
 - With their id you can emit events using the function **emit**. It takes three parameters:
   - **The id** (or ids) of the websocket recipient(s); you can use the special value **"broadcast"** to emit the event to all the websockets connected.
   - **The event name**, just a simple string that rappresents the event
@@ -83,35 +118,9 @@ The API offer supports to asynchronous events:
 
 </br>
 
-## Client Example
+## Url example
 
-There is also a client example, to show how to interact and endpoints and events from a client. In the example (**examples/APIClient**) you can found a custom implementation of the class **ApiClient** that manage the connection with the api.
-</br>
-From there you can make an instance of ApiClient; the constructor supports 4 parameters:
-
-- A boolean that indicates if the connection is secure or not
-- The domain to connect
-- The api prefix, that must be the same of the server
-- The protocol
-
-The ApiClient class will attempt to connect through websocket, if the connection is not possible, it will use the http method as backup.
-</br>
-You can call the endpoints using the method **call** that takes three parameters:
-
-- **The method** (from the HTTP nature of the endpoints)
-- **The url** of the controller and the endpoint
-- **The body** to send with the request
-- **The instance of the shared data** 
-
-</br>
-
-To handle the asynchronous events you can set and unset a callback function that takes two parameters, the **data** associated with the event and the **name** of the event. To do this you can use of **on** and **off** function, that takes the **name** of the event and the **callback** as parameters. It's possible to use the **\* (wild)** event as name to handle all possible events.
-
-</br>
-
-## Side notes
-
-- To call an endpoint, you must call a url like:
+To call an endpoint, you must call a url like:
 
   ```bash
   http://www.yoursite.com/${base_url}/${controller_url}/${endpoint_url}
@@ -120,17 +129,9 @@ To handle the asynchronous events you can set and unset a callback function that
   Where there are:
 
   - **The base url**, defined within the API constructor, that is global for all the APIs
-  - **The controller url**, defined with the controller within the API constructor
+  - **The controller url**, defined within the controller file, with the **Url()** decorator
   - **The endpoint url**, defined in the decorator over the function that rappresent the endpoint
 
 </br>
 
-- Every function can have parameters that are populated automatically from the request's parameters, query data or body.
-  If a parameter is optional, you must write the type of that parameter in union with **"undefined"**, for example: **public static function test(optionalParameter: string | undefined = undefined)**. Also, the API will try to understand if the type of the parameter passed by the request's body is compliant with the parameter of the function.
 
-</br>
-
-- Every request will have access to a **this** object, that will contain:
-  - **body**: The request's body
-  - **common** A custom object that will be shared between the authorization and endpoint functions, and **it will be kept during all the connection long**; useful with the authorization used along websocket. You can customize it's type by specifing the class in the **RestApi** configuration.
-  - **api** variable, that contains the instance of the api

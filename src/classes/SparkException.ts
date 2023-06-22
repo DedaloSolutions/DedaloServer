@@ -1,5 +1,5 @@
 // Classe per rappresentare gli errori durante una richiesta
-export default class RestException {
+export default class SparkException {
     protected message: string;
     protected responseCode: number;
     protected field?: string;
