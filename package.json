@@ -3,6 +3,7 @@
   "version": "0.0.1",
   "description": "A simple base for build a RestApi using HTTP, HTTPS and Websocket protocols written in typescript",
   "main": "index.js",
+  "private": true,
   "scripts": {
     "start": "node ./dist/index.js",
     "build": "tsc"
