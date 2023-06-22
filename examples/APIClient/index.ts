@@ -1,7 +1,5 @@
 import { AxiosClient } from "./src/AxiosClient"
 import { RestException } from "./src/classes/RestException";
-import * as BSON from 'bson';
-import fs from 'fs';
 
 (
     async () => {
