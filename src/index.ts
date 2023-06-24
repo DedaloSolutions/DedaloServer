@@ -1,16 +1,20 @@
+import 'reflect-metadata';
+
 import DedaloApi from './classes/DedaloApi';
 import Controller from './classes/Controller';
 import DedaloException from './classes/DedaloException';
 
 import Argument from './interfaces/Argument';
-import { ClusterMessage } from './interfaces/ClusterMessage';
-import { ClusterResponse } from './interfaces/ClusterResponse';
+import ClientOptions from './interfaces/ClientOptions';
+import ClusterMessage from './interfaces/ClusterMessage';
+import ClusterResponse from './interfaces/ClusterResponse';
 import Options from './interfaces/Options';
 import EndpointData from './interfaces/EndpointData';
 import File from './interfaces/File';
 import Formatter from './interfaces/Formatter';
 import FunctionData from './interfaces/FunctionData';
 import WebsocketData from './interfaces/WebsocketData';
+import WebsocketHandshakeMessage from './interfaces/WebsocketHandshakeMessage';
 import WebsocketMessage from './interfaces/WebsocketMessage';
 
 import Url from './decorators/Url/Url';
@@ -30,7 +34,7 @@ import NoAuthCheck from './decorators/Auth/NoAuthCheck';
 
 
 export { DedaloApi as RestApi, Controller, DedaloException }
-export { Argument, ClusterMessage, ClusterResponse, Formatter, File, Options as RestOptions, EndpointData, FunctionData, WebsocketData, WebsocketMessage }
+export { Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options as RestOptions, EndpointData, FunctionData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage }
 export { Url }
 export { Get, Post, Put, Patch, Delete }
 export { FromParams, FromQuery, FromBody }

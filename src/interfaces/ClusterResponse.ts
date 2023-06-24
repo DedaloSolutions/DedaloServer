@@ -1,3 +1,5 @@
-export type ClusterResponse<T> = { type: 'response', id: string } & (
+type ClusterResponse<T> = { type: 'response', id: string } & (
     { data: boolean } |
-    { data: Array<{ id: string, common?: T }> })
+    { data: Array<{ id: string, common?: T }> });
+
+export default ClusterResponse;
