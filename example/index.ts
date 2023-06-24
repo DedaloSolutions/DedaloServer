@@ -11,7 +11,8 @@ new DedaloApi({
     auth: {
         authController: Auth,
         defaultFnNames: ['ofCourse'] // The function to always call before any endpoint
-    }
+    },
+    websocket: true
 });
 
 console.log('Server started');

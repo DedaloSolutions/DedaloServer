@@ -6,7 +6,7 @@ import {
     File,
     DedaloException,
     AuthCheck
-} from "../../../src";
+} from "../../..";
 
 
 @Url()

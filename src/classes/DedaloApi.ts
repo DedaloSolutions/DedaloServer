@@ -818,7 +818,7 @@ export default class DedaloApi<T> {
                                 }
                             );
                     } catch (exception) {
-                        console.error(exception);
+                        
                     }
                 }
 
@@ -1164,7 +1164,7 @@ export default class DedaloApi<T> {
                 query,
                 body,
                 contentType: this.responseType,
-                common: (this.common == undefined) ? {} : new this.common()
+                common: (this.common == undefined || common == undefined) ? {} : new this.common()
             }
 
             // Per ogni funzione presente nel controller
