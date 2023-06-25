@@ -12,8 +12,9 @@ import Controller from './Controller';
 import DedaloException from './DedaloException';
 
 import Argument from '../interfaces/Argument';
-import { ClusterMessage } from '../interfaces/ClusterMessage';
-import { ClusterResponse } from '../interfaces/ClusterResponse';
+import ClientOptions from '../interfaces/ClientOptions';
+import ClusterMessage from '../interfaces/ClusterMessage';
+import ClusterResponse from '../interfaces/ClusterResponse';
 import Options from '../interfaces/Options';
 import EndpointData from '../interfaces/EndpointData';
 import FunctionData from '../interfaces/FunctionData';
@@ -26,6 +27,7 @@ import authSymbol from '../decorators/Auth/Symbol';
 import parametersSymbol from '../decorators/Parameters/Symbol';
 
 import Formatter from '../interfaces/Formatter';
+import WebsocketHandshakeMessage from '../interfaces/WebsocketHandshakeMessage';
 
 
 // Eccezioni
@@ -60,7 +62,7 @@ export default class DedaloApi<T> {
     // Opzioni Server
     protected http: { enabled: false } | { enabled: true, port?: number };
     protected https: { enabled: false } | { enabled: true, port?: number, keyPath: string, certPath: string };
-    protected websocket: { enabled: false } | { enabled: true, onHttp?: boolean, onHttps?: boolean };
+    protected websocket: { enabled: false } | { enabled: true, onHttp?: boolean | number, onHttps?: boolean, reverseClients?: { friendlyName: string, clients: Array<string | ClientOptions> } };
 
     // Cluster
     protected clusterWorkers: Array<Worker>; // Array di processi figli, se il cluster è attivo
@@ -80,7 +82,8 @@ export default class DedaloApi<T> {
     protected formatters: { [mimeType: string]: Formatter } = {
         'application/json': {
             fromBuffer: (value) => {
-                return JSON.parse(value.toString())
+                const sas = value.toString();
+                return JSON.parse(sas)
             },
             toBuffer: (value: any) => {
                 return Buffer.from(JSON.stringify(value));
@@ -312,22 +315,7 @@ export default class DedaloApi<T> {
     
                 return body;
             }
-        },
-        /*
-        'application/bson': {
-            fromBuffer: (value) => {
-                if(Array.isArray(value))
-                    value = Buffer.concat(value);
-                
-                let tmpBody: Array<{ [key: string]: any }> = [];
-                BSON.deserializeStream(value, 0, 1, tmpBody, 0, { allowObjectSmallerThanBufferSize: true });
-                return tmpBody[0];
-            },
-            toBuffer: (value: any) => {
-                return BSON.serialize(value);
-            }
-        },
-        */
+        }
     };
 
     
@@ -372,7 +360,7 @@ export default class DedaloApi<T> {
         this.https = (options.https === false || options.https == undefined) ? { enabled: false } : options.https;
         this.websocket = (typeof options.websocket === 'boolean') ?
                          ((options.websocket === true) ? { enabled: true, onHttp: this.http.enabled, onHttps: this.https.enabled } : { enabled: false }) :
-                         (options.websocket == undefined) ? { enabled: false } : options.websocket;
+                         ((options.websocket == undefined) ? { enabled: false } : options.websocket);
         
         // Cluster
         this.clusterWorkers = [];
@@ -710,23 +698,47 @@ export default class DedaloApi<T> {
             }
     
             // Se il websocket è abilitato sull'http
-            if(this.websocket.onHttp === true) {
-                // Controllo che il server http sia presente
-                if(httpServer == undefined) {
-                    console.error('Impossible to start the websocket server on the http: HTTP server is disabled');
+            if(typeof this.websocket.onHttp === 'number' || this.websocket.onHttp === true) {
+                // Dichiaro la porta
+                let port: number | undefined = undefined;
+
+                // Se è abilitato ma senza porta
+                if(this.websocket.onHttp === true) {
+                    // Controllo che il server http sia presente
+                    if(this.http.enabled === false || httpServer == undefined)
+                        console.error('Impossible to start the websocket server on the http: HTTP server is disabled');
+                    else
+                        port = (this.http.port == undefined) ? 80 : this.http.port;
                 } else {
+                    // Ottengo tutte le porte utilizzate
+                    const ports: Array<number | null> = [
+                        (this.http.enabled === true) ? ((this.http.port == undefined) ? 80 : this.http.port) : null,
+                        (this.https.enabled === true) ? ((this.https.port == undefined) ? 80 : this.https.port) : null,
+                        //(this.websocket.enabled === true && typeof this.websocket.onHttp === 'number') ? this.websocket.onHttp : null
+                    ];
+                     
+                    // Controllo se la porta è già occupata
+                    if(ports.includes(this.websocket.onHttp))
+                        console.error('Impossible to start the websocket server on the http: Port unavailable');
+                    else
+                        port = this.websocket.onHttp;
+                }
+
+                // Se una porta è specificata
+                if(port !== undefined) {
                     // Stampo un messaggio informativo
                     if(this.log && cluster.isPrimary) 
                         console.log('Websocket started on the http server');
                     
                     // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
                     if((!this.clusterOpt.enabled || (this.clusterOpt.enabled && cluster.isWorker))) {
-                        const server = new WebSocketServer({ server: httpServer });
+                        const server = new WebSocketServer((this.websocket.onHttp === true) ? { server: httpServer } : { port });
                         server.on('connection', initWebsocket);
                     }
                 }
             }
-    
+
+            // Se il websocket è abilitato sull'https
             if(this.websocket.onHttps === true) {
                 if(httpsServer != undefined) {
                     console.error('Impossible to start the websocket server on the https: HTTPS server is disabled');
@@ -740,6 +752,70 @@ export default class DedaloApi<T> {
                         const server = new WebSocketServer({ server: httpsServer });
                         server.on('connection', initWebsocket);
                     }
+                }
+            }
+
+            // Se sono presenti dei websocket inversi
+            if(this.websocket.reverseClients != undefined) {
+                // Dichiaro la funzione per inizializzare un websocket al contrario
+                const initReverseWebsocket = (address: string, timeoutReconnect?: number) => {
+                    try {
+                        // Inizializzo una connessione websocket
+                        const websocket = new WebSocket(address);
+                    
+                        // Inizializzo il websocket come se fosse un client
+                        initWebsocket(websocket);
+
+                        // Aggiungo l'evento per l'apertura e quindi l'invio dell'handshake
+                        websocket.on('open',
+                            () => {
+                                if(!this.websocket.enabled)
+                                    return;
+
+                                // Costruisco il messaggio
+                                const message: WebsocketHandshakeMessage = {
+                                    apiPrefix: this.url,
+                                    friendlyName: this.websocket.reverseClients!.friendlyName
+                                }
+
+                                // Serializzo il messaggio
+                                const bufferMessage = Buffer.from(JSON.stringify(message));
+
+                                // Mando l'handshake
+                                websocket.send(bufferMessage);
+                            }
+                        );
+
+                        // Inserisco l'handler per l'errore, in modo da non crashare
+                        websocket.on('error', () => {});
+
+                        // Controllo se è specificato un timeout di riconnessione
+                        if(timeoutReconnect != undefined)
+                            // Al momento della chiusura
+                            websocket.on('close',
+                                () => {
+                                    // Attendo la scadenza del timeout
+                                    setTimeout(
+                                        () => {
+                                            // Tento la riconnessione
+                                            initReverseWebsocket(address, timeoutReconnect);
+                                        },
+                                    timeoutReconnect);
+                                }
+                            );
+                    } catch (exception) {
+                        
+                    }
+                }
+
+                // Per ogni client
+                for(const options of this.websocket.reverseClients.clients) {
+                    // Costruisco l'indirizzo al quale connettermi
+                    const address = (typeof options !== 'string' && options.useSecureConnection ? 'wss' : 'ws') + '://' + 
+                                    (typeof options === 'string' ? options : options.address);
+
+                    // Inizializzo una connessione websocket
+                    initReverseWebsocket(address, (typeof options !== 'string' && options.timeoutReconnect) ? options.timeoutReconnect : undefined);
                 }
             }
         }
@@ -1074,7 +1150,7 @@ export default class DedaloApi<T> {
                 query,
                 body,
                 contentType: this.responseType,
-                common: (this.common == undefined) ? {} : new this.common()
+                common: (this.common == undefined || common == undefined) ? {} : new this.common()
             }
 
             // Per ogni funzione presente nel controller

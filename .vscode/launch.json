@@ -17,19 +17,6 @@
             ],
             "cwd": "${workspaceRoot}/example",
             "internalConsoleOptions": "openOnSessionStart"
-        },
-        {
-            "name": "Debug with Nodemon",
-            "type": "node",
-            "request": "launch",
-            "args": [
-                "index.ts"
-            ],
-            "runtimeArgs": [
-                "./node_modules/nodemon/bin/nodemon.js",
-            ],
-            "cwd": "${workspaceRoot}/example",
-            "internalConsoleOptions": "openOnSessionStart"
         }
     ]
 }

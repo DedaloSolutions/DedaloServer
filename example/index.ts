@@ -8,6 +8,7 @@ import { ExampleController } from "./src/controllers/ExampleController";
 new DedaloApi({
     controllers: [ ExampleController ],
     http: true,
+    websocket: true,
     auth: {
         authController: Auth,
         defaultFnNames: ['ofCourse'] // The function to always call before any endpoint
