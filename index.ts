@@ -33,8 +33,8 @@ import AuthCheck from './src/decorators/Auth/AuthCheck';
 import NoAuthCheck from './src/decorators/Auth/NoAuthCheck';
 
 
-export { DedaloApi as RestApi, Controller, DedaloException }
-export { Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options as RestOptions, EndpointData, FunctionData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage }
+export { DedaloApi, Controller, DedaloException }
+export { Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage }
 export { Url }
 export { Get, Post, Put, Patch, Delete }
 export { FromParams, FromQuery, FromBody }
