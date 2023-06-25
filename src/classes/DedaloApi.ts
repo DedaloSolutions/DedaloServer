@@ -5,7 +5,7 @@ import * as crypto from 'node:crypto';
 import cluster, { Worker } from 'node:cluster';
 import { cpus } from 'node:os';
 
-
+import 'reflect-metadata';
 import { WebSocketServer, WebSocket } from 'ws';
 
 import Controller from './Controller';

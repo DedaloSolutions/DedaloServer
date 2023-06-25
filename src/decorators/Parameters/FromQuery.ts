@@ -1,3 +1,4 @@
+import 'reflect-metadata';
 import parametersSymbol from './Symbol';
 
 export default (name?: string) => {

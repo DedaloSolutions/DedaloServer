@@ -1,3 +1,4 @@
+import 'reflect-metadata';
 import checkSymbol from './Symbol';
 
 export default (fns: Array<string>, mustHaveConfirmFromAll: boolean = true) => {
