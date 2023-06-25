@@ -82,7 +82,8 @@ export default class DedaloApi<T> {
     protected formatters: { [mimeType: string]: Formatter } = {
         'application/json': {
             fromBuffer: (value) => {
-                return JSON.parse(value.toString())
+                const sas = value.toString();
+                return JSON.parse(sas)
             },
             toBuffer: (value: any) => {
                 return Buffer.from(JSON.stringify(value));
@@ -314,22 +315,7 @@ export default class DedaloApi<T> {
     
                 return body;
             }
-        },
-        /*
-        'application/bson': {
-            fromBuffer: (value) => {
-                if(Array.isArray(value))
-                    value = Buffer.concat(value);
-                
-                let tmpBody: Array<{ [key: string]: any }> = [];
-                BSON.deserializeStream(value, 0, 1, tmpBody, 0, { allowObjectSmallerThanBufferSize: true });
-                return tmpBody[0];
-            },
-            toBuffer: (value: any) => {
-                return BSON.serialize(value);
-            }
-        },
-        */
+        }
     };
 
     
