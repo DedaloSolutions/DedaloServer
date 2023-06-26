@@ -5,7 +5,7 @@ import {
     FromParams, FromQuery, FromBody,
     File,
     DedaloException
-} from "../..";
+} from "../../src";
 
 export class Auth extends Controller<Common> {
 

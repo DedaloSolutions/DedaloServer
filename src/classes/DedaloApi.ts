@@ -629,7 +629,7 @@ export default class DedaloApi<T> {
                 const wsData: WebsocketData<T> = {
                     id: '',
                     ws: ws,
-                    common: (this.common == undefined) ? undefined : new this.common()
+                    common: ((this.common == undefined) ? {} : new this.common()) as any
                 }
     
                 // Genero un ID univoco per il websocket
@@ -1036,7 +1036,7 @@ export default class DedaloApi<T> {
                 console.log('[' + process.pid + '] Websocket request ' + messageHeader.method + ' to "' + messageHeader.url + '"');
 
             if(messageHeader.method != 'GET' && messageHeader.method !== 'POST' && messageHeader.method !== 'PUT' && messageHeader.method !== 'PATCH' && messageHeader.method !== 'DELETE')
-                throw new DedaloException(''); // TODO: Aggiungere try and catch
+                throw new DedaloException('Invalid method', 400);
 
             // Richiamo la funzione
             const result = await this.call(messageHeader.method, url, body, wsData.common);
@@ -1150,7 +1150,7 @@ export default class DedaloApi<T> {
                 query,
                 body,
                 contentType: this.responseType,
-                common: (this.common == undefined || common == undefined) ? {} : new this.common()
+                common: (common == undefined) ? ((this.common == undefined) ? {} : new this.common()) : common
             }
 
             // Per ogni funzione presente nel controller
@@ -1568,7 +1568,7 @@ export default class DedaloApi<T> {
      * @param worker Se il messaggio proviene da un processo figlio, la sua istanza per restituire una risposta
      * @returns La risposta del messaggio o void se non è prevista
      */
-    protected async handleClusterMessage(message: ClusterMessage | ClusterResponse<T>, worker?: Worker): Promise<ClusterResponse<T> | void> {
+    protected async handleClusterMessage(message: ClusterMessage | ClusterResponse<T>, worker?: Worker): Promise<ClusterResponse<T> | undefined> {
         // Se si tratta di un messaggio, rispondo opportunamente al tipo
         if(message.type === 'message')
             if(cluster.isPrimary) {

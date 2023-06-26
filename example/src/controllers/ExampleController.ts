@@ -6,7 +6,7 @@ import {
     File,
     DedaloException,
     AuthCheck
-} from "../../..";
+} from "../../../src";
 
 
 @Url()
@@ -84,7 +84,7 @@ export class ExampleController extends Controller<Common> {
     /**
      * Get the name from the "common"
      */
-    @Get('/name')
+    @Get('/getName')
     public getName() {
         // The "common" variable is just a empty object ({}) if you don't specify any class in the API constructor
         // Keep in mind that the "common" keeps his value only with the websocket connections
@@ -94,6 +94,7 @@ export class ExampleController extends Controller<Common> {
     /**
      * Set the name from the "common"
      */
+    @Get('/setName')
     public setName(name: string) {
         this.common.name = name;
         return 'Name setted';
