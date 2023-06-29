@@ -1,12 +1,12 @@
 // It's important to import this before anything else
 import 'reflect-metadata';
 
-import DedaloApi from "../../src/classes/DedaloApi";
+import DedaloServer from "../../src/classes/DedaloServer";
 import { Auth } from "./Auth";
 import { ExampleController } from "./controllers/ExampleController";
 import { Common } from './Common';
 
-export default new DedaloApi({
+export default new DedaloServer({
     controllers: [ ExampleController ],
     http: true,
     websocket: true,

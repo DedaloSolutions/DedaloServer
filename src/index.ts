@@ -1,4 +1,4 @@
-import DedaloApi from './classes/DedaloApi';
+import DedaloServer from './classes/DedaloServer';
 import Controller from './classes/Controller';
 import DedaloException from './classes/DedaloException';
 
@@ -30,7 +30,7 @@ import FromBody from './decorators/Parameters/FromBody';
 import AuthCheck from './decorators/Auth/AuthCheck';
 import NoAuthCheck from './decorators/Auth/NoAuthCheck';
 
-export { DedaloApi, Controller, DedaloException }
+export { DedaloServer, Controller, DedaloException }
 export { Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage }
 export { Url }
 export { Get, Post, Put, Patch, Delete }

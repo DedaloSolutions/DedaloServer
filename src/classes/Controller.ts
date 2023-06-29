@@ -1,4 +1,4 @@
-import DedaloApi from './DedaloApi';
+import DedaloApi from './DedaloServer';
 import DedaloException from './DedaloException';
 
 // Classe per distinguere i Controller

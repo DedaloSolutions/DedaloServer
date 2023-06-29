@@ -41,7 +41,7 @@ const CannotSerializeException = new DedaloException('Impossible to serialize re
 const MissingParameterException = new DedaloException('Parameter missing', 400);
 
 
-export default class DedaloApi<T> {
+export default class DedaloServer<T> {
     // Opzioni generiche
     protected url: string; // L'url iniziale delle api
     protected responseType: string = 'application/json'; // Il tipo di risposta da restituire 
@@ -639,7 +639,7 @@ export default class DedaloApi<T> {
     
                 // Genero un ID univoco per il websocket
                 while(true) {
-                    wsData.id = DedaloApi.generateId();
+                    wsData.id = DedaloServer.generateId();
     
                     if(wsData.id !== 'broadcast') {
                         const isAvailable = await new Promise<boolean>(
@@ -648,7 +648,7 @@ export default class DedaloApi<T> {
                                 let messageId: string | undefined = undefined;
 
                                 while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                                    messageId = DedaloApi.generateId();
+                                    messageId = DedaloServer.generateId();
                                 
                                 // Se il cluster è abilitato e sono un processo figlio
                                 if(this.clusterOpt.enabled) {
@@ -1493,7 +1493,7 @@ export default class DedaloApi<T> {
                         let messageId: string | undefined = undefined;
 
                         while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                            messageId = DedaloApi.generateId();
+                            messageId = DedaloServer.generateId();
                         
                         // Aggiungo il messaggio all'array
                         this.clusterMessages.push({
@@ -1593,7 +1593,7 @@ export default class DedaloApi<T> {
                                             let messageId: string | undefined = undefined;
     
                                             while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                                                messageId = DedaloApi.generateId();
+                                                messageId = DedaloServer.generateId();
                                             
                                             // Inizializzo il messaggio
                                             const message: ClusterMessage = {
@@ -1649,7 +1649,7 @@ export default class DedaloApi<T> {
                                             let messageId: string | undefined = undefined;
     
                                             while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                                                messageId = DedaloApi.generateId();
+                                                messageId = DedaloServer.generateId();
                                             
                                             // Inizializzo il messaggio
                                             const message: ClusterMessage = {
