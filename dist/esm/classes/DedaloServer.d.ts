@@ -15,7 +15,7 @@ import EndpointData from '../interfaces/EndpointData';
 import FunctionData from '../interfaces/FunctionData';
 import WebsocketData from '../interfaces/WebsocketData';
 import Formatter from '../interfaces/Formatter';
-export default class DedaloApi<T> {
+export default class DedaloServer<T> {
     protected url: string;
     protected responseType: string;
     protected cors: {
@@ -87,6 +87,10 @@ export default class DedaloApi<T> {
      * @param arrController I controller da inserire nelle RestApi
      */
     constructor(options: Options<T>);
+    /**
+     * Avvia tutti i server richiesti nella configurazione
+     */
+    start(): void;
     /**
      * Gestisce una richiesta HTTP
      * @param request La richiesta HTTP da gestire
@@ -191,7 +195,7 @@ export default class DedaloApi<T> {
      * @param worker Se il messaggio proviene da un processo figlio, la sua istanza per restituire una risposta
      * @returns La risposta del messaggio o void se non è prevista
      */
-    protected handleClusterMessage(message: ClusterMessage | ClusterResponse<T>, worker?: Worker): Promise<ClusterResponse<T> | void>;
+    protected handleClusterMessage(message: ClusterMessage | ClusterResponse<T>, worker?: Worker): Promise<ClusterResponse<T> | undefined>;
     /**
      * Genera un id identificativo per i websocket o i messaggi cluster
      * @returns Una stringa generata casualmente

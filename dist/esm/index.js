@@ -3,9 +3,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.NoAuthCheck = exports.AuthCheck = exports.FromBody = exports.FromQuery = exports.FromParams = exports.Delete = exports.Patch = exports.Put = exports.Post = exports.Get = exports.Url = exports.DedaloException = exports.Controller = exports.DedaloApi = void 0;
-const DedaloApi_1 = __importDefault(require("./classes/DedaloApi"));
-exports.DedaloApi = DedaloApi_1.default;
+exports.NoAuthCheck = exports.AuthCheck = exports.FromBody = exports.FromQuery = exports.FromParams = exports.Delete = exports.Patch = exports.Put = exports.Post = exports.Get = exports.Url = exports.DedaloException = exports.Controller = exports.DedaloServer = void 0;
+const DedaloServer_1 = __importDefault(require("./classes/DedaloServer"));
+exports.DedaloServer = DedaloServer_1.default;
 const Controller_1 = __importDefault(require("./classes/Controller"));
 exports.Controller = Controller_1.default;
 const DedaloException_1 = __importDefault(require("./classes/DedaloException"));

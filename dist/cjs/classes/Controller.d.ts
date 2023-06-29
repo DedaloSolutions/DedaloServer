@@ -1,4 +1,4 @@
-import DedaloApi from './DedaloApi';
+import DedaloApi from './DedaloServer';
 export default class Controller<T> {
     params: {
         [key: string]: string;
@@ -9,7 +9,7 @@ export default class Controller<T> {
     body: {
         [key: string]: string;
     };
-    api: DedaloApi<T>;
     common: T;
+    api: DedaloApi<T>;
     contentType?: string;
 }
