@@ -561,8 +561,13 @@ export default class DedaloApi<T> {
                 )
             }
         }
+    }
 
 
+    /**
+     * Avvia tutti i server richiesti nella configurazione
+     */
+    start() {
         // Inizializzo i server necessari
         // HTTP
         let httpServer: http.Server | undefined = undefined;

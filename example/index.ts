@@ -1,20 +1,7 @@
-// It's important to import this before anything else
-import 'reflect-metadata';
+import app from './src';
 
-import DedaloApi from "../src/classes/DedaloApi";
-import { Auth } from "./src/Auth";
-import { ExampleController } from "./src/controllers/ExampleController";
-import { Common } from './src/Common';
+// Import the APIs
+app.start();
 
-new DedaloApi({
-    controllers: [ ExampleController ],
-    http: true,
-    websocket: true,
-    auth: {
-        authController: Auth,
-        defaultFnNames: ['ofCourse'] // The function to always call before any endpoint
-    },
-    common: Common
-});
-
+// Print a info message
 console.log('Server started');
