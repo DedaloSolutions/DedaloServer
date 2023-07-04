@@ -30,9 +30,12 @@ import FromBody from './decorators/Parameters/FromBody';
 import AuthCheck from './decorators/Auth/AuthCheck';
 import NoAuthCheck from './decorators/Auth/NoAuthCheck';
 
+import Permission from './decorators/Metadata/Metadata';
+
 export { DedaloServer, Controller, DedaloException }
 export { Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage }
 export { Url }
 export { Get, Post, Put, Patch, Delete }
 export { FromParams, FromQuery, FromBody }
 export { AuthCheck, NoAuthCheck }
+export { Permission }

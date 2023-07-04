@@ -48,6 +48,7 @@ const Symbol_1 = __importDefault(require("../decorators/Url/Symbol"));
 const Symbol_2 = __importDefault(require("../decorators/Endpoint/Symbol"));
 const Symbol_3 = __importDefault(require("../decorators/Auth/Symbol"));
 const Symbol_4 = __importDefault(require("../decorators/Parameters/Symbol"));
+const Symbol_5 = __importDefault(require("../decorators/Parameters/Symbol"));
 // Eccezioni
 const MethodOrUrlUndefinedException = new DedaloException_1.default('Method or url not defined', 500);
 const UrlNotFoundException = new DedaloException_1.default('Not found', 404);
@@ -374,7 +375,8 @@ class DedaloServer {
                     needAtLeastOneArgument: args.some((arg) => !arg.hasDefaultValue),
                     metadata: {
                         endpoint: Reflect.getMetadata(Symbol_2.default, controller.prototype, fnName),
-                        check: Reflect.getMetadata(Symbol_3.default, controller.prototype, fnName)
+                        check: Reflect.getMetadata(Symbol_3.default, controller.prototype, fnName),
+                        metadata: Reflect.getMetadata(Symbol_5.default, controller.prototype, fnName)
                     }
                 };
                 // Controllo se i nomi delle funzioni d'autorizzazione sono presenti
@@ -919,7 +921,8 @@ class DedaloServer {
                     query,
                     body,
                     contentType: this.responseType,
-                    common: (common == undefined) ? ((this.common == undefined) ? {} : new this.common()) : common
+                    common: (common == undefined) ? ((this.common == undefined) ? {} : new this.common()) : common,
+                    metadata: fnData.metadata.metadata
                 };
                 // Per ogni funzione presente nel controller
                 Object.getOwnPropertyNames(fnData.controller.prototype).filter((name) => {

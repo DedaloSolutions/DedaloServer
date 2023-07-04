@@ -9,6 +9,7 @@ export default class Controller<T> {
     
     common!: T;
     api!: DedaloApi<T>;
+    metadata?: any;
 
     contentType?: string;
 }

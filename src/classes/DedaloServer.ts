@@ -25,6 +25,7 @@ import controllerSymbol from '../decorators/Url/Symbol';
 import endpointSymbol from '../decorators/Endpoint/Symbol';
 import authSymbol from '../decorators/Auth/Symbol';
 import parametersSymbol from '../decorators/Parameters/Symbol';
+import metadataSymbol from '../decorators/Parameters/Symbol'
 
 import Formatter from '../interfaces/Formatter';
 import WebsocketHandshakeMessage from '../interfaces/WebsocketHandshakeMessage';
@@ -465,7 +466,8 @@ export default class DedaloServer<T> {
                         needAtLeastOneArgument: args.some((arg) => !arg.hasDefaultValue),
                         metadata: {
                             endpoint: Reflect.getMetadata(endpointSymbol, controller.prototype, fnName),
-                            check: Reflect.getMetadata(authSymbol, controller.prototype, fnName)
+                            check: Reflect.getMetadata(authSymbol, controller.prototype, fnName),
+                            metadata: Reflect.getMetadata(metadataSymbol, controller.prototype, fnName)
                         }
                     }
 
@@ -1155,7 +1157,8 @@ export default class DedaloServer<T> {
                 query,
                 body,
                 contentType: this.responseType,
-                common: (common == undefined) ? ((this.common == undefined) ? {} : new this.common()) : common
+                common: (common == undefined) ? ((this.common == undefined) ? {} : new this.common()) : common,
+                metadata: fnData.metadata.metadata
             }
 
             // Per ogni funzione presente nel controller

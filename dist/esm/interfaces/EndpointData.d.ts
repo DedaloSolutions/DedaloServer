@@ -10,5 +10,6 @@ export default interface EndpointData<T> extends FunctionData<T> {
             functions: Array<string>;
             mustHaveConfirmFromAll: boolean;
         };
+        metadata?: any;
     };
 }
