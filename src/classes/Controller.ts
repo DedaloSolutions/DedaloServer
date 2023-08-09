@@ -11,5 +11,6 @@ export default class Controller<T> {
     api!: DedaloApi<T>;
     metadata?: any;
 
+    headers!: { [key: string]: string | string[] };
     contentType?: string;
 }

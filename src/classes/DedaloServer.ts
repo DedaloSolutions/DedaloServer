@@ -971,7 +971,7 @@ export default class DedaloServer<T> {
                     console.log('[' + process.pid + '] HTTP request ' + request.method + ' to "' + request.url + '"');
 
                 // Richiamo l'endpoint 
-                const result = await this.call(request.method, request.url, body);
+                const result = await this.call(request.method, request.url, body, request.headers);
                 
                 // Mando la risposta al client
                 response.writeHead(result.status, undefined, { 'content-type': result.contentType });
@@ -1046,7 +1046,7 @@ export default class DedaloServer<T> {
                 throw new DedaloException('Invalid method', 400);
 
             // Richiamo la funzione
-            const result = await this.call(messageHeader.method, url, body, wsData.common);
+            const result = await this.call(messageHeader.method, url, body, {}, wsData.common);
 
             // Inizializzo il messaggio
             const headerBuffer = await this.serialize({ id: messageHeader.id, contentType: result.contentType, status: result.status }, this.websocketContentType);
@@ -1106,6 +1106,7 @@ export default class DedaloServer<T> {
     protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH',
                          url: string,
                          body: { [key: string]: any } = {},
+                         headers: { [key: string]: string | string[] | undefined } = {},
                          common?: T): Promise<{ status: number, contentType: string, content: Buffer }> {
         
         try {
@@ -1153,6 +1154,7 @@ export default class DedaloServer<T> {
             // Inizializzo il "this" da utilizzare con la funzione
             const tmpThis: any = {
                 api: this,
+                headers,
                 params,
                 query,
                 body,

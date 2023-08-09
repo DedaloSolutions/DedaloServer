@@ -124,6 +124,8 @@ export default class DedaloServer<T> {
      */
     protected call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH', url: string, body?: {
         [key: string]: any;
+    }, headers?: {
+        [key: string]: string | string[] | undefined;
     }, common?: T): Promise<{
         status: number;
         contentType: string;

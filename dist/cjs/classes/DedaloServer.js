@@ -770,7 +770,7 @@ class DedaloServer {
                     if (this.log)
                         console.log('[' + process.pid + '] HTTP request ' + request.method + ' to "' + request.url + '"');
                     // Richiamo l'endpoint 
-                    const result = yield this.call(request.method, request.url, body);
+                    const result = yield this.call(request.method, request.url, body, request.headers);
                     // Mando la risposta al client
                     response.writeHead(result.status, undefined, { 'content-type': result.contentType });
                     response.end(result.content);
@@ -831,7 +831,7 @@ class DedaloServer {
                 if (messageHeader.method != 'GET' && messageHeader.method !== 'POST' && messageHeader.method !== 'PUT' && messageHeader.method !== 'PATCH' && messageHeader.method !== 'DELETE')
                     throw new DedaloException_1.default('Invalid method', 400);
                 // Richiamo la funzione
-                const result = yield this.call(messageHeader.method, url, body, wsData.common);
+                const result = yield this.call(messageHeader.method, url, body, {}, wsData.common);
                 // Inizializzo il messaggio
                 const headerBuffer = yield this.serialize({ id: messageHeader.id, contentType: result.contentType, status: result.status }, this.websocketContentType);
                 // Mando i buffer concatenati al websocket
@@ -879,7 +879,7 @@ class DedaloServer {
      * @param setCookie La funzione da utilizzare per impostare un cookie. Disponibile solo per le richieste HTTP.
      * @returns Un oggetto formattato con le funzioni formatResult e formatError
      */
-    call(method, url, body = {}, common) {
+    call(method, url, body = {}, headers = {}, common) {
         return __awaiter(this, void 0, void 0, function* () {
             try {
                 // Cerco l'endpoint secondo la richiesta
@@ -917,6 +917,7 @@ class DedaloServer {
                 // Inizializzo il "this" da utilizzare con la funzione
                 const tmpThis = {
                     api: this,
+                    headers,
                     params,
                     query,
                     body,
