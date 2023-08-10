@@ -333,6 +333,7 @@ class DedaloServer {
                 this.directories.push(dir);
             }
         }
+        this.callbacks = (options.callbacks == undefined) ? [] : options.callbacks;
         this.common = options.common;
         this.log = (options.log === undefined) ? false : options.log;
         // Se l'https è abilitato, controllo che i certificati esistano
@@ -1000,47 +1001,55 @@ class DedaloServer {
                         return fnData.controller.prototype[fnName].apply(tmpThis, args);
                     };
                 });
-                // Controllo se la funzione attuale contiene funzioni di autorizzazione
-                if (fnData.metadata.check != undefined || this.authOpt.defaultFnNames.length > 0) {
-                    // Estrapolo le funzioni da richiamare e "mustHaveConfirmFromAll"
-                    let fnNames = fnData.metadata.check != undefined ? fnData.metadata.check.functions : this.authOpt.defaultFnNames;
-                    let mustHaveConfirmFromAll = fnData.metadata.check != undefined ? fnData.metadata.check.mustHaveConfirmFromAll : this.authOpt.mustHaveConfirmFromAll;
-                    // Dichiaro il flag per l'autenticazione
-                    let authenticated = fnNames.length > 0 ? false : true;
-                    // Per ogni funzione di autorizzazione
-                    for (let i = 0; i < fnNames.length; i++) {
-                        const fn = this.authFns[fnNames[i]];
-                        const args = this.getArgsFromBody(fn, params, query, body);
-                        const result = yield fn.function.apply(tmpThis, args);
-                        // Se basta una funzione che sia valida, e la funzione corrente è valida
-                        if (!mustHaveConfirmFromAll && result) {
-                            // Autenticato
-                            authenticated = true;
-                            break;
-                        }
-                        // Se servono tutte le funzioni valide
-                        if (mustHaveConfirmFromAll) {
-                            // Se la funzione corrente non è valida
-                            if (!result) {
-                                // Non autenticato
-                                authenticated = false;
-                                break;
-                            }
-                            // Se la funzione corrente è l'ultima
-                            if (fnNames.length - 1 === i) {
+                // Richiamo tutti i callback "before"
+                for (const data of this.callbacks)
+                    if (data.type === 'before')
+                        data.callback.apply(tmpThis);
+                try {
+                    // Controllo se la funzione attuale contiene funzioni di autorizzazione
+                    if (fnData.metadata.check != undefined || this.authOpt.defaultFnNames.length > 0) {
+                        // Estrapolo le funzioni da richiamare e "mustHaveConfirmFromAll"
+                        let fnNames = fnData.metadata.check != undefined ? fnData.metadata.check.functions : this.authOpt.defaultFnNames;
+                        let mustHaveConfirmFromAll = fnData.metadata.check != undefined ? fnData.metadata.check.mustHaveConfirmFromAll : this.authOpt.mustHaveConfirmFromAll;
+                        // Dichiaro il flag per l'autenticazione
+                        let authenticated = fnNames.length > 0 ? false : true;
+                        // Per ogni funzione di autorizzazione
+                        for (let i = 0; i < fnNames.length; i++) {
+                            const fn = this.authFns[fnNames[i]];
+                            const args = this.getArgsFromBody(fn, params, query, body);
+                            const result = yield fn.function.apply(tmpThis, args);
+                            // Se basta una funzione che sia valida, e la funzione corrente è valida
+                            if (!mustHaveConfirmFromAll && result) {
                                 // Autenticato
                                 authenticated = true;
                                 break;
                             }
+                            // Se servono tutte le funzioni valide
+                            if (mustHaveConfirmFromAll) {
+                                // Se la funzione corrente non è valida
+                                if (!result) {
+                                    // Non autenticato
+                                    authenticated = false;
+                                    break;
+                                }
+                                // Se la funzione corrente è l'ultima
+                                if (fnNames.length - 1 === i) {
+                                    // Autenticato
+                                    authenticated = true;
+                                    break;
+                                }
+                            }
                         }
+                        // Controllo se l'autenticazione è fallita
+                        if (!authenticated)
+                            throw UnauthorizatedException;
                     }
-                    // Controllo se l'autenticazione è fallita
-                    if (!authenticated)
-                        throw UnauthorizatedException;
-                }
-                try {
                     // Estrapolo gli argomenti e richiamo la funzione
                     const result = yield fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, params, query, body));
+                    // Richiamo tutti i callback "after"
+                    for (const data of this.callbacks)
+                        if (data.type === 'after')
+                            data.callback.apply(tmpThis);
                     // Formatto e serializzo il contenuto
                     const content = yield this.serialize(result, tmpThis.contentType);
                     // Lo restituisco

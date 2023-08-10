@@ -20,6 +20,7 @@ export default interface Options<T> {
           { enabled: false }) | boolean
     cluster?: ({ enabled: true, length: number | 'max' } | { enabled: false }) | boolean,
     directories?: Array<string | { path: string, url?: string }>,
+    callbacks?: Array<{ type: 'before' | 'after', callback: () => void }>,
     common?: new() => T,
     log?: boolean
 }

@@ -52,6 +52,10 @@ export default interface Options<T> {
         path: string;
         url?: string;
     }>;
+    callbacks?: Array<{
+        type: 'before' | 'after';
+        callback: () => void;
+    }>;
     common?: new () => T;
     log?: boolean;
 }

@@ -13,4 +13,6 @@ export default class Controller<T> {
 
     headers!: { [key: string]: string | string[] };
     contentType?: string;
+
+    [ key: string ]: any;
 }
