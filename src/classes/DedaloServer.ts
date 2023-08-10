@@ -2,6 +2,8 @@ import * as http from 'node:http'
 import * as https from 'node:https';
 import * as fs from 'node:fs';
 import * as crypto from 'node:crypto';
+import * as path from 'path';
+import * as mime from 'mime';
 import cluster, { Worker } from 'node:cluster';
 import { cpus } from 'node:os';
 
@@ -76,6 +78,7 @@ export default class DedaloServer<T> {
     protected readonly websocketBoundary: Buffer = Buffer.from('\r\n');
 
     // Altre Opzioni 
+    protected directories?: Array<{ path: string, url: string }>;
     protected common?: new () => T;
     protected log: boolean;
 
@@ -372,6 +375,42 @@ export default class DedaloServer<T> {
         this.websocketClients = [];
 
         // Altre Opzioni
+        if(options.directories != undefined) {
+            this.directories = [];
+
+            for(const directory of options.directories) {
+                // Converto directory in un oggetto standard
+                const dir = {
+                    path: (typeof directory === 'string') ? directory : directory.path,
+                    url: (typeof directory === 'string' || directory.url == undefined) ? '/' : directory.url
+                };
+
+                // Normalizzo l'url
+                dir.url = dir.url.startsWith('/') ? dir.url.slice(1) : dir.url; // Rimuovo lo slash all'inizio
+                dir.url = dir.url.endsWith('/') ? dir.url : dir.url + '/'; // Inserisco lo slash alla fine
+                dir.url = (dir.url === '/') ? '' : dir.url;
+
+                // Verifico che esista e di avere i permessi
+                if(!fs.existsSync(dir.path))
+                    throw new Error('The root directory doesn\'t exist');
+
+                try {
+                    fs.accessSync(dir.path, fs.constants.R_OK)
+                } catch (error) {
+                    throw new Error('Missing read permission for directory: ' + dir.path);
+                }
+
+                try {
+                    fs.accessSync(dir.path, fs.constants.W_OK)
+                } catch (error) {
+                    console.warn('Missing write permission for directory: ' + dir.path);
+                }
+
+                // Aggiungo la cartella all'array nella classe
+                this.directories.push(dir);
+            }
+        }
+
         this.common = options.common;
         this.log = (options.log === undefined) ? false : options.log;
         
@@ -965,10 +1004,47 @@ export default class DedaloServer<T> {
 
 
             // Se il metodo è uno gestito dagli endpoint
-            if(request.method == 'GET' || request.method == 'POST' || request.method == 'PUT' || request.method == 'PATCH' || request.method == 'DELETE') {
+            if(request.method === 'GET' || request.method === 'POST' || request.method === 'PUT' || request.method === 'PATCH' || request.method === 'DELETE') {
                 // Loggo la richiesta
                 if(this.log)
                     console.log('[' + process.pid + '] HTTP request ' + request.method + ' to "' + request.url + '"');
+
+                // Controllo se sono specificate della cartelle e se è una richiesta GET
+                if(request.method === 'GET' && this.directories != undefined) {
+                    for(const directory of this.directories) {
+                        let url = request.url.split('?')[0];
+                        url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
+                        url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
+                        url = (url === '/') ? '' : url;
+
+                        // Controllo se l'url richiesto inizia con l'url della cartella
+                        if(url.startsWith(directory.url)) {
+                            // Rimuovo l'inizio del url richiesto
+                            url = url.substring(directory.url.length);
+
+                            // Ottengo il percorso del file
+                            let filePath = path.join(directory.path, url);
+
+                            while(true) {
+                                if(fs.existsSync(filePath)) {
+                                    const stats = fs.statSync(filePath);
+    
+                                    if(!stats.isFile() && !filePath.endsWith('index.html')) {
+                                        filePath = path.join(filePath, 'index.html');
+                                        continue;
+                                    }
+    
+                                    const data = fs.readFileSync(filePath);
+                                    response.writeHead(200, { 'Content-Type': mime.getType(filePath) || 'application/octet-stream' });
+                                    response.end(data);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+
+
 
                 // Richiamo l'endpoint 
                 const result = await this.call(request.method, request.url, body, request.headers);

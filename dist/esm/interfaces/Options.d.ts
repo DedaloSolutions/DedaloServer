@@ -48,6 +48,10 @@ export default interface Options<T> {
     } | {
         enabled: false;
     }) | boolean;
+    directories?: Array<string | {
+        path: string;
+        url?: string;
+    }>;
     common?: new () => T;
     log?: boolean;
 }

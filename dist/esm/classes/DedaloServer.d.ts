@@ -74,6 +74,10 @@ export default class DedaloServer<T> {
     protected websocketClients: Array<WebsocketData<T>>;
     protected readonly websocketContentType: string;
     protected readonly websocketBoundary: Buffer;
+    protected directories?: Array<{
+        path: string;
+        url: string;
+    }>;
     protected common?: new () => T;
     protected log: boolean;
     protected formatters: {

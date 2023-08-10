@@ -7,6 +7,7 @@ import { ExampleController } from "./controllers/ExampleController";
 import { Common } from './Common';
 
 export default new DedaloServer({
+    url: '/api',
     controllers: [ ExampleController ],
     http: true,
     websocket: true,

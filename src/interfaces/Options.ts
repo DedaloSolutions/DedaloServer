@@ -19,6 +19,7 @@ export default interface Options<T> {
     cors?: ({ enabled: true, domains?: Array<string>, headers?: Array<string> } |
           { enabled: false }) | boolean
     cluster?: ({ enabled: true, length: number | 'max' } | { enabled: false }) | boolean,
+    directories?: Array<string | { path: string, url?: string }>,
     common?: new() => T,
     log?: boolean
 }
