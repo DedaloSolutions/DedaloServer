@@ -1260,7 +1260,7 @@ export default class DedaloServer<T> {
             // Richiamo tutti i callback "before"
             for(const data of this.callbacks)
                 if(data.type === 'before')
-                    data.callback.apply(tmpThis);
+                    await data.callback.apply(tmpThis);
 
             
             try {
@@ -1315,7 +1315,7 @@ export default class DedaloServer<T> {
                 // Richiamo tutti i callback "after"
                 for(const data of this.callbacks)
                     if(data.type === 'after')
-                        data.callback.apply(tmpThis);
+                        await data.callback.apply(tmpThis);
 
                 // Formatto e serializzo il contenuto
                 const content = await this.serialize(result, tmpThis.contentType);

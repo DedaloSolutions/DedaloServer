@@ -1004,7 +1004,7 @@ class DedaloServer {
                 // Richiamo tutti i callback "before"
                 for (const data of this.callbacks)
                     if (data.type === 'before')
-                        data.callback.apply(tmpThis);
+                        yield data.callback.apply(tmpThis);
                 try {
                     // Controllo se la funzione attuale contiene funzioni di autorizzazione
                     if (fnData.metadata.check != undefined || this.authOpt.defaultFnNames.length > 0) {
@@ -1049,7 +1049,7 @@ class DedaloServer {
                     // Richiamo tutti i callback "after"
                     for (const data of this.callbacks)
                         if (data.type === 'after')
-                            data.callback.apply(tmpThis);
+                            yield data.callback.apply(tmpThis);
                     // Formatto e serializzo il contenuto
                     const content = yield this.serialize(result, tmpThis.contentType);
                     // Lo restituisco
