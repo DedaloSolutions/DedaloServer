@@ -55,6 +55,7 @@ export default interface Options<T> {
     callbacks?: Array<{
         type: 'before' | 'after';
         callback: () => void;
+        [key: string]: any;
     }>;
     common?: new () => T;
     log?: boolean;
