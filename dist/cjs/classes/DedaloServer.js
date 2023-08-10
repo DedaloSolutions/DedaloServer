@@ -316,7 +316,7 @@ class DedaloServer {
                 dir.url = (dir.url === '/') ? '' : dir.url;
                 // Verifico che esista e di avere i permessi
                 if (!fs.existsSync(dir.path))
-                    throw new Error('The root directory doesn\'t exist');
+                    throw new Error('The directory doesn\'t exist: ' + dir.path);
                 try {
                     fs.accessSync(dir.path, fs.constants.R_OK);
                 }
