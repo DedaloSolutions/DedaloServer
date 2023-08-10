@@ -1036,7 +1036,7 @@ export default class DedaloServer<T> {
                                     }
     
                                     const data = fs.readFileSync(filePath);
-                                    response.writeHead(200, { 'Content-Type': mime.getType(filePath) || 'application/octet-stream' });
+                                    response.writeHead(200, undefined, { 'Content-Type': mime.getType(filePath) || 'application/octet-stream' });
                                     response.end(data);
                                     return;
                                 } else
@@ -1052,7 +1052,7 @@ export default class DedaloServer<T> {
                 const result = await this.call(request.method, request.url, body, request.headers);
                 
                 // Mando la risposta al client
-                response.writeHead(result.status, undefined, { 'content-type': result.contentType });
+                response.writeHead(result.status, undefined, { 'Content-Type': result.contentType });
                 response.end(result.content);
 
                 // Esco dalla funzione in quanto la richiesta è stata completata
