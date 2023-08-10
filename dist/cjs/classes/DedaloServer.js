@@ -818,7 +818,7 @@ class DedaloServer {
                                 while (true) {
                                     if (fs.existsSync(filePath)) {
                                         const stats = fs.statSync(filePath);
-                                        if (!stats.isFile() && !filePath.endsWith('index.html')) {
+                                        if (!stats.isFile()) {
                                             filePath = path.join(filePath, 'index.html');
                                             continue;
                                         }
@@ -827,6 +827,8 @@ class DedaloServer {
                                         response.end(data);
                                         return;
                                     }
+                                    else
+                                        break;
                                 }
                             }
                         }

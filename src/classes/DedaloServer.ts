@@ -1029,7 +1029,7 @@ export default class DedaloServer<T> {
                                 if(fs.existsSync(filePath)) {
                                     const stats = fs.statSync(filePath);
     
-                                    if(!stats.isFile() && !filePath.endsWith('index.html')) {
+                                    if(!stats.isFile()) {
                                         filePath = path.join(filePath, 'index.html');
                                         continue;
                                     }
@@ -1038,7 +1038,8 @@ export default class DedaloServer<T> {
                                     response.writeHead(200, { 'Content-Type': mime.getType(filePath) || 'application/octet-stream' });
                                     response.end(data);
                                     return;
-                                }
+                                } else
+                                    break;
                             }
                         }
                     }
