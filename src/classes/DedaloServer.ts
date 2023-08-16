@@ -523,23 +523,24 @@ export default class DedaloServer<T> {
                                 throw new Error('Auth function ' + fnName + ' not found');
                     }
     
-                    // Se ha un endpoint definito
+                    // Se ha degli endpoint definito
                     if(fnData.metadata.endpoint != undefined) {
-                        // Controllo che esista l'oggetto per il metodo http corrente
-                        if(this.urlMap[fnData.metadata.endpoint.method] == undefined)
-                            this.urlMap[fnData.metadata.endpoint.method] = [];
-                        
-                        // Estrapolo e normalizzo l'url della funzione
-                        let fnUrl: string = fnData.metadata.endpoint.url;
-                        fnUrl = fnUrl.startsWith('/') ? fnUrl.slice(1) : fnUrl; // Rimuovo lo slash iniziale, se presente
-                        fnUrl = fnUrl.endsWith('/') ? fnUrl : fnUrl + '/'; // Aggiungo lo slash finale, se mancante
-                        fnUrl = (fnUrl === '/') ? '' : fnUrl;
-                        
-                        // Inserisco la funzione nell'urlMap
-                        this.urlMap[fnData.metadata.endpoint.method].push({
-                            url: this.url + url + fnUrl,
-                            ...fnData
-                        });
+                        for(const endpoint of fnData.metadata.endpoint) {
+                            // Controllo che esista l'oggetto per il metodo http corrente
+                            if(this.urlMap[endpoint.method] == undefined)
+                                this.urlMap[endpoint.method] = [];
+
+                            // Estrapolo e normalizzo l'url della funzione
+                            endpoint.url = endpoint.url.startsWith('/') ? endpoint.url.slice(1) : endpoint.url; // Rimuovo lo slash iniziale, se presente
+                            endpoint.url = endpoint.url.endsWith('/') ? endpoint.url : endpoint.url + '/'; // Aggiungo lo slash finale, se mancante
+                            endpoint.url = (endpoint.url === '/') ? '' : endpoint.url;
+
+                            // Inserisco la funzione nell'urlMap
+                            this.urlMap[endpoint.method].push({
+                                url: this.url + url + endpoint.url,
+                                ...fnData
+                            });
+                        }
 
                         // Elimino i metadata degli endpoint
                         delete fnData.metadata.endpoint;
@@ -620,7 +621,7 @@ export default class DedaloServer<T> {
             const port: number = (this.http.port == undefined) ? 80 : this.http.port;
 
             // Stampo un messaggio informativo
-            if(this.log && cluster.isPrimary)
+            if(this.log && cluster?.isPrimary)
                 console.log('Server HTTP started on the port ' + port);
 
             // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
@@ -774,7 +775,7 @@ export default class DedaloServer<T> {
                 // Se una porta è specificata
                 if(port !== undefined) {
                     // Stampo un messaggio informativo
-                    if(this.log && cluster.isPrimary) 
+                    if(this.log && cluster?.isPrimary) 
                         console.log('Websocket started on the http server');
                     
                     // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
@@ -1432,36 +1433,44 @@ export default class DedaloServer<T> {
      * @returns Un'array di parametri, con il nome, valore di default e tipo
      */
     protected getArgsFromFunction(controller: typeof Controller<T>, fn: Function): Argument[] {
-        const fnSignature: string = fn.toString().split('(', 2)[1].split(')', 2)[0];
-        const types: any = Reflect.getMetadata("design:paramtypes", controller.prototype, fn.name);
+        const fnString = fn.toString();
+        const fnSignature: string = fnString.split('(', 2)[1].split(')', 2)[0]; // Ottengo il contenuto tra le due parentesi tonde
         const parametersMetadata = Reflect.getMetadata(parametersSymbol, controller.prototype, fn.name);
-
-        //if(types === undefined)
-        //    console.warn('Function ' + fn.name + ' in ' + controller.name + ' doesn\'t have parameter types');
 
         return fnSignature.length === 0 ? [] : fnSignature.split(',').map(
             (args, index) => {
-                const splitted: string[] = args.trim().split('=');
-                const type: string = (types == undefined) ?
-                                   undefined : (
-                                                types[index] == undefined ?
-                                                'null' : (
-                                                           ['String', 'Number', 'Boolean', 'Array'].includes(types[index].name) ?
-                                                           types[index].name.toLowerCase() :
-                                                           types[index].name
-                                                         )
-                                               );
+                let [name, value] = args.split('=').map(v => v.trim());
+
+                if(value === undefined) {
+                    for(let line of fnString.split(/\r?\n/)) {
+                        // Dichiaro l'inizio e il fine riga
+                        const start = `if (${name} === void 0) { ${name} = `;
+                        const end = '; }';
+
+                        // Elimino gli spazi all'inizio e alla fine
+                        line = line.trim();
+
+                        // Se la riga corrisponde
+                        if(line.startsWith(start) && line.endsWith(end)) {
+                            // Elimino dalla riga inizio e fine
+                            value = line.substring(start.length);
+                            value = value.substring(0, value.length - end.length);
+
+                            // Esco dal ciclo for
+                            break;
+                        }
+                    }
+                }
 
                 return {
                     name: (parametersMetadata != undefined && parametersMetadata[index] != undefined && parametersMetadata[index].name != undefined) ? 
                             parametersMetadata[index].name :
-                            splitted[0].trim(),
+                            name,
                     from: (parametersMetadata != undefined && parametersMetadata[index] != undefined && parametersMetadata[index].from != undefined) ?
                             parametersMetadata[index].from :
                             'any',
-                    value: eval(splitted[1]?.trim()),
-                    hasDefaultValue: splitted[1] != undefined,
-                    type: type
+                    value: eval(value),
+                    hasDefaultValue: value != undefined
                 }
             }
         );

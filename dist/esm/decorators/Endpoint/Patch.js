@@ -6,8 +6,14 @@ Object.defineProperty(exports, "__esModule", { value: true });
 require("reflect-metadata");
 const Symbol_1 = __importDefault(require("./Symbol"));
 exports.default = (url = '/') => {
-    return Reflect.metadata(Symbol_1.default, {
-        method: 'PATCH',
-        url: url
-    });
+    return (target, propertyKey) => {
+        // Ottengo gli url già specificati
+        let urls = Reflect.getMetadata(Symbol_1.default, target, propertyKey);
+        if (urls == undefined)
+            urls = [];
+        // Aggiungo il nuovo url
+        urls.push({ method: 'PATCH', url });
+        // Salvo i nuovi metadati
+        Reflect.defineMetadata(Symbol_1.default, urls, target, propertyKey);
+    };
 };

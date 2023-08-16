@@ -15,5 +15,6 @@ export default new DedaloServer({
         authController: Auth,
         defaultFnNames: ['ofCourse'] // The function to always call before any endpoint
     },
-    common: Common
+    common: Common,
+    log: true
 });
