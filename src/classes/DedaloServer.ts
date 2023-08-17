@@ -78,7 +78,6 @@ export default class DedaloServer<T> {
     protected readonly websocketBoundary: Buffer = Buffer.from('\r\n');
 
     // Altre Opzioni 
-    protected callbacks: Array<{ type: 'before' | 'after', callback: () => void }>;
     protected directories?: Array<{ path: string, url: string }>;
     protected common?: new () => T;
     protected log: boolean;
@@ -412,7 +411,6 @@ export default class DedaloServer<T> {
             }
         }
 
-        this.callbacks = (options.callbacks == undefined) ? [] : options.callbacks;
         this.common = options.common;
         this.log = (options.log === undefined) ? false : options.log;
         
@@ -1258,12 +1256,6 @@ export default class DedaloServer<T> {
                 }
             );
 
-            // Richiamo tutti i callback "before"
-            for(const data of this.callbacks)
-                if(data.type === 'before')
-                    await data.callback.apply(tmpThis);
-
-            
             try {
                 // Controllo se la funzione attuale contiene funzioni di autorizzazione
                 if(fnData.metadata.check != undefined || this.authOpt.defaultFnNames.length > 0) {
@@ -1312,11 +1304,6 @@ export default class DedaloServer<T> {
 
                 // Estrapolo gli argomenti e richiamo la funzione
                 const result = await fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, params, query, body));
-
-                // Richiamo tutti i callback "after"
-                for(const data of this.callbacks)
-                    if(data.type === 'after')
-                        await data.callback.apply(tmpThis);
 
                 // Formatto e serializzo il contenuto
                 const content = await this.serialize(result, tmpThis.contentType);

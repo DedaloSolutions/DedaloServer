@@ -333,7 +333,6 @@ class DedaloServer {
                 this.directories.push(dir);
             }
         }
-        this.callbacks = (options.callbacks == undefined) ? [] : options.callbacks;
         this.common = options.common;
         this.log = (options.log === undefined) ? false : options.log;
         // Se l'https è abilitato, controllo che i certificati esistano
@@ -1002,10 +1001,6 @@ class DedaloServer {
                         return fnData.controller.prototype[fnName].apply(tmpThis, args);
                     };
                 });
-                // Richiamo tutti i callback "before"
-                for (const data of this.callbacks)
-                    if (data.type === 'before')
-                        yield data.callback.apply(tmpThis);
                 try {
                     // Controllo se la funzione attuale contiene funzioni di autorizzazione
                     if (fnData.metadata.check != undefined || this.authOpt.defaultFnNames.length > 0) {
@@ -1047,10 +1042,6 @@ class DedaloServer {
                     }
                     // Estrapolo gli argomenti e richiamo la funzione
                     const result = yield fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, params, query, body));
-                    // Richiamo tutti i callback "after"
-                    for (const data of this.callbacks)
-                        if (data.type === 'after')
-                            yield data.callback.apply(tmpThis);
                     // Formatto e serializzo il contenuto
                     const content = yield this.serialize(result, tmpThis.contentType);
                     // Lo restituisco
