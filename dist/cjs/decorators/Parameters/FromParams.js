@@ -8,7 +8,7 @@ const Symbol_1 = __importDefault(require("./Symbol"));
 exports.default = (name) => {
     return function (target, propertyKey, parameterIndex) {
         // Ottengo i metadati già presenti
-        const metadataAlreadyPresent = Reflect.getMetadata(Symbol_1.default, target);
+        const metadataAlreadyPresent = Reflect.getMetadata(Symbol_1.default, target, propertyKey);
         const metadata = (metadataAlreadyPresent == undefined) ? {} : metadataAlreadyPresent;
         // Mi assicuro che l'oggetto per il parametro corrente sia inizializzato
         metadata[parameterIndex] = (metadata[parameterIndex] == undefined) ? {} : metadata[parameterIndex];

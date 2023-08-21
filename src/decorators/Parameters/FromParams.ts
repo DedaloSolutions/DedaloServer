@@ -4,7 +4,7 @@ import parametersSymbol from './Symbol';
 export default (name?: string) => {
   return function (target: Object, propertyKey: string | symbol, parameterIndex: number) {
     // Ottengo i metadati già presenti
-    const metadataAlreadyPresent = Reflect.getMetadata(parametersSymbol, target);
+    const metadataAlreadyPresent = Reflect.getMetadata(parametersSymbol, target, propertyKey);
     const metadata = (metadataAlreadyPresent == undefined) ? {} : metadataAlreadyPresent;
 
     // Mi assicuro che l'oggetto per il parametro corrente sia inizializzato
