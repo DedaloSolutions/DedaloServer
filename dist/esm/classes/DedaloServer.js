@@ -286,8 +286,8 @@ class DedaloServer {
         // Opzioni di autorizzazione
         this.authFns = {};
         this.authOpt = {
-            defaultFnNames: (((_a = options.auth) === null || _a === void 0 ? void 0 : _a.defaultFnNames) == undefined) ? [] : options.auth.defaultFnNames,
-            mustHaveConfirmFromAll: (((_b = options.auth) === null || _b === void 0 ? void 0 : _b.mustHaveConfirmFromAll) == undefined) ? true : options.auth.mustHaveConfirmFromAll
+            defaultFnNames: (((_a = options.middleware) === null || _a === void 0 ? void 0 : _a.defaultMiddlewares) == undefined) ? [] : options.middleware.defaultMiddlewares,
+            mustHaveConfirmFromAll: (((_b = options.middleware) === null || _b === void 0 ? void 0 : _b.confirmFromAll) == undefined) ? true : options.middleware.confirmFromAll
         };
         // Opzioni server
         this.http = (typeof options.http === 'boolean' || typeof options.http === 'undefined') ? { enabled: (options.http == undefined) ? false : options.http } : options.http;
@@ -301,6 +301,9 @@ class DedaloServer {
         this.clusterOpt = (options.cluster === undefined || options.cluster === false) ? { enabled: false } : ((options.cluster === true) ? { enabled: true, length: 'max' } : options.cluster);
         // Websocket
         this.websocketClients = [];
+        // Storage
+        this.session = options.session;
+        this.temporarySession = options.temporarySession;
         // Altre Opzioni
         if (options.directories != undefined) {
             this.directories = [];
@@ -333,7 +336,6 @@ class DedaloServer {
                 this.directories.push(dir);
             }
         }
-        this.common = options.common;
         this.log = (options.log === undefined) ? false : options.log;
         // Se l'https è abilitato, controllo che i certificati esistano
         if (this.https.enabled) {
@@ -359,21 +361,21 @@ class DedaloServer {
             }
         }
         // Carico le funzioni di autorizzazione
-        if (options.auth != undefined) {
+        if (options.middleware != undefined) {
             // Ottengo tutte le funzioni all'interno della classe di autorizzazione
-            const fnNames = Object.getOwnPropertyNames(options.auth.authController.prototype).filter((name) => {
+            const fnNames = Object.getOwnPropertyNames(options.middleware.controller.prototype).filter((name) => {
                 return name !== 'constructor' &&
-                    typeof options.auth.authController.prototype[name] === "function" &&
-                    !options.auth.authController.prototype[name].isStatic;
+                    typeof options.middleware.controller.prototype[name] === "function" &&
+                    !options.middleware.controller.prototype[name].isStatic;
             });
             // Per ogni funzione trovata
             for (const fnName of fnNames) {
                 // Ottengo la funzione e gli argomenti che richiede
-                const fn = options.auth.authController.prototype[fnName];
-                const args = this.getArgsFromFunction(options.auth.authController, fn);
+                const fn = options.middleware.controller.prototype[fnName];
+                const args = this.getArgsFromFunction(options.middleware.controller, fn);
                 // Inserisco la funzione all'interno dell'oggetto
                 this.authFns[fnName] = {
-                    controller: options.auth.authController,
+                    controller: options.middleware.controller,
                     function: fn,
                     arguments: args,
                     needAtLeastOneArgument: args.some((arg) => !arg.hasDefaultValue)
@@ -535,7 +537,7 @@ class DedaloServer {
                 const wsData = {
                     id: '',
                     ws: ws,
-                    common: ((this.common == undefined) ? {} : new this.common())
+                    session: ((this.session == undefined) ? {} : new this.session())
                 };
                 // Genero un ID univoco per il websocket
                 while (true) {
@@ -896,7 +898,7 @@ class DedaloServer {
                 if (messageHeader.method != 'GET' && messageHeader.method !== 'POST' && messageHeader.method !== 'PUT' && messageHeader.method !== 'PATCH' && messageHeader.method !== 'DELETE')
                     throw new DedaloException_1.default('Invalid method', 400);
                 // Richiamo la funzione
-                const result = yield this.call(messageHeader.method, url, body, {}, wsData.common);
+                const result = yield this.call(messageHeader.method, url, body, {}, wsData.session);
                 // Inizializzo il messaggio
                 const headerBuffer = yield this.serialize({ id: messageHeader.id, contentType: result.contentType, status: result.status }, this.websocketContentType);
                 // Mando i buffer concatenati al websocket
@@ -938,13 +940,13 @@ class DedaloServer {
      * @param method Il metodo della chiamata API
      * @param url L'url della chiamata API
      * @param body Il body passato alla chiamata API
-     * @param common L'oggetto da passare in this.common
+     * @param session L'oggetto da passare in this.session
      * @param id L'id del websocket
      * @param getCookie La funzione da utilizzare per ottenere l'oggetto dei cookie. Disponibile solo per le richieste HTTP.
      * @param setCookie La funzione da utilizzare per impostare un cookie. Disponibile solo per le richieste HTTP.
      * @returns Un oggetto formattato con le funzioni formatResult e formatError
      */
-    call(method, url, body = {}, headers = {}, common) {
+    call(method, url, body = {}, headers = {}, session) {
         return __awaiter(this, void 0, void 0, function* () {
             try {
                 // Cerco l'endpoint secondo la richiesta
@@ -981,14 +983,15 @@ class DedaloServer {
                 }
                 // Inizializzo il "this" da utilizzare con la funzione
                 const tmpThis = {
-                    api: this,
                     headers,
                     params,
                     query,
                     body,
-                    contentType: this.responseType,
-                    common: (common == undefined) ? ((this.common == undefined) ? {} : new this.common()) : common,
-                    metadata: fnData.metadata.metadata
+                    session: (session == undefined) ? ((this.session == undefined) ? {} : new this.session()) : session,
+                    temporarySession: (this.temporarySession == undefined) ? {} : new this.temporarySession(),
+                    metadata: fnData.metadata.metadata,
+                    api: this,
+                    contentType: this.responseType
                 };
                 // Per ogni funzione presente nel controller
                 Object.getOwnPropertyNames(fnData.controller.prototype).filter((name) => {
@@ -1237,32 +1240,33 @@ class DedaloServer {
         // Divido l'url in più parti
         const urlParts = url.split("/");
         for (const method of methods)
-            for (const endpoint of this.urlMap[method]) {
-                const patternParts = endpoint.url.split("/");
-                let found = true;
-                // Se hanno una lunghezza diversa, gli url non possono combaciare
-                if (urlParts.length !== patternParts.length)
-                    // Salto l'endpoint corrente
-                    continue;
-                // Per ogni parte del pattern
-                for (let i = 0; i < patternParts.length; i++) {
-                    const patternPart = patternParts[i];
-                    // Se la parte inizia con i due punti
-                    if (patternPart.startsWith(":"))
-                        // Ignoro i parametri, che potrebbero cambiare valore
+            if (this.urlMap[method] != undefined)
+                for (const endpoint of this.urlMap[method]) {
+                    const patternParts = endpoint.url.split("/");
+                    let found = true;
+                    // Se hanno una lunghezza diversa, gli url non possono combaciare
+                    if (urlParts.length !== patternParts.length)
+                        // Salto l'endpoint corrente
                         continue;
-                    // Se la parte non corrisponde con l'url
-                    if (patternPart !== urlParts[i]) {
-                        // Esco dal ciclo
-                        found = false;
-                        break;
+                    // Per ogni parte del pattern
+                    for (let i = 0; i < patternParts.length; i++) {
+                        const patternPart = patternParts[i];
+                        // Se la parte inizia con i due punti
+                        if (patternPart.startsWith(":"))
+                            // Ignoro i parametri, che potrebbero cambiare valore
+                            continue;
+                        // Se la parte non corrisponde con l'url
+                        if (patternPart !== urlParts[i]) {
+                            // Esco dal ciclo
+                            found = false;
+                            break;
+                        }
                     }
+                    // Se l'url coincide          
+                    if (found)
+                        // Restituisco l'endpoint
+                        return endpoint;
                 }
-                // Se l'url coincide          
-                if (found)
-                    // Restituisco l'endpoint
-                    return endpoint;
-            }
     }
     /**
      * Ottiene un'array di websocket con i relativi dati collegati
@@ -1300,7 +1304,7 @@ class DedaloServer {
             return this.websocketClients.map((wsData) => {
                 return {
                     id: wsData.id,
-                    common: wsData.common
+                    session: wsData.session
                 };
             });
         });

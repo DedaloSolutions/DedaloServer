@@ -1,7 +1,7 @@
 import FunctionData from "./FunctionData"
 
 // Interfaccia per rappresentare una funzione che è anche un endpoint
-export default interface EndpointData<T> extends FunctionData<T> {
+export default interface EndpointData<T, K> extends FunctionData<T, K> {
     url: string,
     metadata: {
         endpoint?: Array<{

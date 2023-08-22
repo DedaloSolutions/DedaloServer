@@ -15,7 +15,7 @@ import EndpointData from '../interfaces/EndpointData';
 import FunctionData from '../interfaces/FunctionData';
 import WebsocketData from '../interfaces/WebsocketData';
 import Formatter from '../interfaces/Formatter';
-export default class DedaloServer<T> {
+export default class DedaloServer<T, K> {
     protected url: string;
     protected responseType: string;
     protected cors: {
@@ -27,10 +27,10 @@ export default class DedaloServer<T> {
     };
     protected maxPostLength: number;
     protected urlMap: {
-        [method: string]: Array<EndpointData<T>>;
+        [method: string]: Array<EndpointData<T, K>>;
     };
     protected authFns: {
-        [key: string]: FunctionData<T>;
+        [key: string]: FunctionData<T, K>;
     };
     protected authOpt: {
         defaultFnNames: string[];
@@ -74,11 +74,12 @@ export default class DedaloServer<T> {
     protected websocketClients: Array<WebsocketData<T>>;
     protected readonly websocketContentType: string;
     protected readonly websocketBoundary: Buffer;
+    protected session?: new () => T;
+    protected temporarySession?: new () => K;
     protected directories?: Array<{
         path: string;
         url: string;
     }>;
-    protected common?: new () => T;
     protected log: boolean;
     protected formatters: {
         [mimeType: string]: Formatter;
@@ -90,7 +91,7 @@ export default class DedaloServer<T> {
      * @param authOpt Le opzioni di default per l'autenticazione
      * @param arrController I controller da inserire nelle RestApi
      */
-    constructor(options: Options<T>);
+    constructor(options: Options<T, K>);
     /**
      * Avvia tutti i server richiesti nella configurazione
      */
@@ -120,7 +121,7 @@ export default class DedaloServer<T> {
      * @param method Il metodo della chiamata API
      * @param url L'url della chiamata API
      * @param body Il body passato alla chiamata API
-     * @param common L'oggetto da passare in this.common
+     * @param session L'oggetto da passare in this.session
      * @param id L'id del websocket
      * @param getCookie La funzione da utilizzare per ottenere l'oggetto dei cookie. Disponibile solo per le richieste HTTP.
      * @param setCookie La funzione da utilizzare per impostare un cookie. Disponibile solo per le richieste HTTP.
@@ -130,7 +131,7 @@ export default class DedaloServer<T> {
         [key: string]: any;
     }, headers?: {
         [key: string]: string | string[] | undefined;
-    }, common?: T): Promise<{
+    }, session?: T): Promise<{
         status: number;
         contentType: string;
         content: Buffer;
@@ -154,7 +155,7 @@ export default class DedaloServer<T> {
      * @param fn La funzione dal quale estrarre i parametri
      * @returns Un'array di parametri, con il nome, valore di default e tipo
      */
-    protected getArgsFromFunction(controller: typeof Controller<T>, fn: Function): Argument[];
+    protected getArgsFromFunction(controller: typeof Controller<T, K>, fn: Function): Argument[];
     /**
      * Estrapola un'array di parametri per una funzione, da un body
      * @param fnData I dati riguardanti la funzione
@@ -162,7 +163,7 @@ export default class DedaloServer<T> {
      * @param body Il body da cui estrapolare i dati
      * @returns Restituisce un'array di dati presi dal body, nell'ordine richiesto dalla funzione
      */
-    protected getArgsFromBody(fnData: FunctionData<T>, params: {
+    protected getArgsFromBody(fnData: FunctionData<T, K>, params: {
         [key: string]: any;
     }, query: {
         [key: string]: any;
@@ -175,17 +176,17 @@ export default class DedaloServer<T> {
      * @param method Il metodo nel quale cercarlo. Se non specificato, cerca in tutti i metodi possibili
      * @returns L'istanza dell'endpoint o undefined
      */
-    protected findEndpoint(url: string, method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'): EndpointData<T> | undefined;
+    protected findEndpoint(url: string, method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'): EndpointData<T, K> | undefined;
     /**
      * Ottiene un'array di websocket con i relativi dati collegati
      */
     getWebsocket(): Promise<Array<{
         id: string;
-        common?: T;
+        session?: T;
     }>>;
     protected getLocalWebsockets(): Promise<Array<{
         id: string;
-        common?: T;
+        session?: T;
     }>>;
     /**
      * Emette un evento per uno o più websocket

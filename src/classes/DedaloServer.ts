@@ -44,7 +44,7 @@ const CannotSerializeException = new DedaloException('Impossible to serialize re
 const MissingParameterException = new DedaloException('Parameter missing', 400);
 
 
-export default class DedaloServer<T> {
+export default class DedaloServer<T, K> {
     // Opzioni generiche
     protected url: string; // L'url iniziale delle api
     protected responseType: string = 'application/json'; // Il tipo di risposta da restituire 
@@ -55,11 +55,11 @@ export default class DedaloServer<T> {
 
     // Mappa degli endpoint
     protected urlMap: {
-        [method: string]: Array<EndpointData<T>> 
+        [method: string]: Array<EndpointData<T, K>> 
     };
 
     // Opzioni di autorizzazione
-    protected authFns: { [key: string]: FunctionData<T> } = {}; // Funzioni di autorizzazione
+    protected authFns: { [key: string]: FunctionData<T, K> } = {}; // Funzioni di autorizzazione
     protected authOpt: { defaultFnNames: string[], mustHaveConfirmFromAll: boolean }; // Opzioni di autorizzazione
 
     // Opzioni Server
@@ -77,9 +77,12 @@ export default class DedaloServer<T> {
     protected readonly websocketContentType: string = 'application/json';
     protected readonly websocketBoundary: Buffer = Buffer.from('\r\n');
 
+    // Storage temporaneo e non
+    protected session?: new () => T;
+    protected temporarySession?: new () => K;
+
     // Altre Opzioni 
     protected directories?: Array<{ path: string, url: string }>;
-    protected common?: new () => T;
     protected log: boolean;
 
     // Formattatori
@@ -331,7 +334,7 @@ export default class DedaloServer<T> {
      * @param authOpt Le opzioni di default per l'autenticazione
      * @param arrController I controller da inserire nelle RestApi
      */
-    constructor(options: Options<T>) {
+    constructor(options: Options<T, K>) {
         // Formatto correttamente l'url
         options.url = (options.url == undefined) ? '/' : options.url;
         options.url = options.url.startsWith('/') ? options.url.slice(1) : options.url; // Rimuovo lo slash iniziale
@@ -355,8 +358,8 @@ export default class DedaloServer<T> {
         // Opzioni di autorizzazione
         this.authFns = {};
         this.authOpt = {
-            defaultFnNames: (options.auth?.defaultFnNames == undefined) ? [] : options.auth.defaultFnNames,
-            mustHaveConfirmFromAll: (options.auth?.mustHaveConfirmFromAll == undefined) ? true : options.auth.mustHaveConfirmFromAll
+            defaultFnNames: (options.middleware?.defaultMiddlewares == undefined) ? [] : options.middleware.defaultMiddlewares,
+            mustHaveConfirmFromAll: (options.middleware?.confirmFromAll == undefined) ? true : options.middleware.confirmFromAll
         };
         
         // Opzioni server
@@ -373,6 +376,10 @@ export default class DedaloServer<T> {
         
         // Websocket
         this.websocketClients = [];
+
+        // Storage
+        this.session = options.session;
+        this.temporarySession = options.temporarySession;
 
         // Altre Opzioni
         if(options.directories != undefined) {
@@ -411,7 +418,6 @@ export default class DedaloServer<T> {
             }
         }
 
-        this.common = options.common;
         this.log = (options.log === undefined) ? false : options.log;
         
 
@@ -442,25 +448,25 @@ export default class DedaloServer<T> {
         }
         
         // Carico le funzioni di autorizzazione
-        if(options.auth != undefined) {
+        if(options.middleware != undefined) {
             // Ottengo tutte le funzioni all'interno della classe di autorizzazione
-            const fnNames: Array<string> = Object.getOwnPropertyNames(options.auth.authController.prototype).filter(
+            const fnNames: Array<string> = Object.getOwnPropertyNames(options.middleware.controller.prototype).filter(
                                                 (name) => {
                                                     return name !== 'constructor' &&
-                                                            typeof (<any> options.auth!.authController.prototype)[name] === "function" && 
-                                                            !(<any> options.auth!.authController.prototype)[name].isStatic;
+                                                            typeof (<any> options.middleware!.controller.prototype)[name] === "function" && 
+                                                            !(<any> options.middleware!.controller.prototype)[name].isStatic;
                                                 }
                                             );
 
             // Per ogni funzione trovata
             for(const fnName of fnNames) {
                 // Ottengo la funzione e gli argomenti che richiede
-                const fn: Function = (<any> options.auth.authController.prototype)[fnName];
-                const args: Argument[] = this.getArgsFromFunction(options.auth.authController, fn);
+                const fn: Function = (<any> options.middleware.controller.prototype)[fnName];
+                const args: Argument[] = this.getArgsFromFunction(options.middleware.controller, fn);
 
                 // Inserisco la funzione all'interno dell'oggetto
                 this.authFns[fnName] = {
-                    controller: options.auth.authController,
+                    controller: options.middleware.controller,
                     function: fn,
                     arguments: args,
                     needAtLeastOneArgument: args.some((arg) => !arg.hasDefaultValue)
@@ -497,7 +503,7 @@ export default class DedaloServer<T> {
                     const args: Argument[] | undefined = this.getArgsFromFunction(controller, fn);
 
                     // Dichiaro le informazioni riguardo la funzione
-                    const fnData: Omit<EndpointData<T>, 'url'> = {
+                    const fnData: Omit<EndpointData<T, K>, 'url'> = {
                         controller: controller,
                         function: fn,
                         arguments: args,
@@ -675,7 +681,7 @@ export default class DedaloServer<T> {
                 const wsData: WebsocketData<T> = {
                     id: '',
                     ws: ws,
-                    common: ((this.common == undefined) ? {} : new this.common()) as any
+                    session: ((this.session == undefined) ? {} : new this.session()) as any
                 }
     
                 // Genero un ID univoco per il websocket
@@ -1123,7 +1129,7 @@ export default class DedaloServer<T> {
                 throw new DedaloException('Invalid method', 400);
 
             // Richiamo la funzione
-            const result = await this.call(messageHeader.method, url, body, {}, wsData.common);
+            const result = await this.call(messageHeader.method, url, body, {}, wsData.session);
 
             // Inizializzo il messaggio
             const headerBuffer = await this.serialize({ id: messageHeader.id, contentType: result.contentType, status: result.status }, this.websocketContentType);
@@ -1174,7 +1180,7 @@ export default class DedaloServer<T> {
      * @param method Il metodo della chiamata API
      * @param url L'url della chiamata API
      * @param body Il body passato alla chiamata API
-     * @param common L'oggetto da passare in this.common
+     * @param session L'oggetto da passare in this.session
      * @param id L'id del websocket
      * @param getCookie La funzione da utilizzare per ottenere l'oggetto dei cookie. Disponibile solo per le richieste HTTP.
      * @param setCookie La funzione da utilizzare per impostare un cookie. Disponibile solo per le richieste HTTP.
@@ -1184,7 +1190,7 @@ export default class DedaloServer<T> {
                          url: string,
                          body: { [key: string]: any } = {},
                          headers: { [key: string]: string | string[] | undefined } = {},
-                         common?: T): Promise<{ status: number, contentType: string, content: Buffer }> {
+                         session?: T): Promise<{ status: number, contentType: string, content: Buffer }> {
         
         try {
             // Cerco l'endpoint secondo la richiesta
@@ -1230,14 +1236,17 @@ export default class DedaloServer<T> {
         
             // Inizializzo il "this" da utilizzare con la funzione
             const tmpThis: any = {
-                api: this,
                 headers,
                 params,
                 query,
                 body,
-                contentType: this.responseType,
-                common: (common == undefined) ? ((this.common == undefined) ? {} : new this.common()) : common,
-                metadata: fnData.metadata.metadata
+
+                session: (session == undefined) ? ((this.session == undefined) ? {} : new this.session()) : session,
+                temporarySession: (this.temporarySession == undefined) ? {} : new this.temporarySession(),
+                metadata: fnData.metadata.metadata,
+
+                api: this,
+                contentType: this.responseType
             }
 
             // Per ogni funzione presente nel controller
@@ -1419,7 +1428,7 @@ export default class DedaloServer<T> {
      * @param fn La funzione dal quale estrarre i parametri
      * @returns Un'array di parametri, con il nome, valore di default e tipo
      */
-    protected getArgsFromFunction(controller: typeof Controller<T>, fn: Function): Argument[] {
+    protected getArgsFromFunction(controller: typeof Controller<T, K>, fn: Function): Argument[] {
         const fnString = fn.toString();
         const fnSignature: string = fnString.split('(', 2)[1].split(')', 2)[0]; // Ottengo il contenuto tra le due parentesi tonde
         const parametersMetadata = Reflect.getMetadata(parametersSymbol, controller.prototype, fn.name);
@@ -1470,7 +1479,7 @@ export default class DedaloServer<T> {
      * @param body Il body da cui estrapolare i dati
      * @returns Restituisce un'array di dati presi dal body, nell'ordine richiesto dalla funzione
      */
-    protected getArgsFromBody(fnData: FunctionData<T>, params: { [key: string]: any }, query: { [key: string]: any }, body: { [key: string]: any }): Array<any> {
+    protected getArgsFromBody(fnData: FunctionData<T, K>, params: { [key: string]: any }, query: { [key: string]: any }, body: { [key: string]: any }): Array<any> {
         // Ottengo gli argomenti, tratti dal body e dalla query
         const args: Array<any> = [];
     
@@ -1525,37 +1534,38 @@ export default class DedaloServer<T> {
         const urlParts = url.split("/");
         
         for(const method of methods)
-            for(const endpoint of this.urlMap[method]) {
-                const patternParts = endpoint.url.split("/");
-                let found: boolean = true;
+            if(this.urlMap[method] != undefined)
+                for(const endpoint of this.urlMap[method]) {
+                    const patternParts = endpoint.url.split("/");
+                    let found: boolean = true;
 
-                // Se hanno una lunghezza diversa, gli url non possono combaciare
-                if(urlParts.length !== patternParts.length)
-                    // Salto l'endpoint corrente
-                    continue;
-                
-                // Per ogni parte del pattern
-                for(let i=0; i<patternParts.length; i++) {
-                    const patternPart = patternParts[i];
-            
-                    // Se la parte inizia con i due punti
-                    if(patternPart.startsWith(":"))
-                        // Ignoro i parametri, che potrebbero cambiare valore
+                    // Se hanno una lunghezza diversa, gli url non possono combaciare
+                    if(urlParts.length !== patternParts.length)
+                        // Salto l'endpoint corrente
                         continue;
                     
-                    // Se la parte non corrisponde con l'url
-                    if(patternPart !== urlParts[i]) {
-                        // Esco dal ciclo
-                        found = false;
-                        break;
+                    // Per ogni parte del pattern
+                    for(let i=0; i<patternParts.length; i++) {
+                        const patternPart = patternParts[i];
+                
+                        // Se la parte inizia con i due punti
+                        if(patternPart.startsWith(":"))
+                            // Ignoro i parametri, che potrebbero cambiare valore
+                            continue;
+                        
+                        // Se la parte non corrisponde con l'url
+                        if(patternPart !== urlParts[i]) {
+                            // Esco dal ciclo
+                            found = false;
+                            break;
+                        }
                     }
-                }
 
-                // Se l'url coincide          
-                if(found)
-                    // Restituisco l'endpoint
-                    return endpoint;
-            }
+                    // Se l'url coincide          
+                    if(found)
+                        // Restituisco l'endpoint
+                        return endpoint;
+                }
     }
 
     
@@ -1563,7 +1573,7 @@ export default class DedaloServer<T> {
     /**
      * Ottiene un'array di websocket con i relativi dati collegati
      */
-    public async getWebsocket(): Promise<Array<{ id: string, common?: T }>> {
+    public async getWebsocket(): Promise<Array<{ id: string, session?: T }>> {
         // Se il cluster è abilitato
         if(this.clusterOpt.enabled === true) {
             // Inizializzo il messaggio
@@ -1577,7 +1587,7 @@ export default class DedaloServer<T> {
                 // Fingo che il messaggio sia arrivato da un processo figlio e ne restituisco i dati
                 return <any> (await this.handleClusterMessage(message))!.data;
             else
-                return new Promise<Array<{ id: string, common: T }>>(
+                return new Promise<Array<{ id: string, session: T }>>(
                     (resolve) => {
                         // Genero un id univoco per il messaggio
                         let messageId: string | undefined = undefined;
@@ -1600,12 +1610,12 @@ export default class DedaloServer<T> {
         return this.getLocalWebsockets();
     }
 
-    protected async getLocalWebsockets(): Promise<Array<{ id: string, common?: T }>> {
+    protected async getLocalWebsockets(): Promise<Array<{ id: string, session?: T }>> {
         return this.websocketClients.map(
             (wsData) => {
                 return {
                     id: wsData.id,
-                    common: wsData.common
+                    session: wsData.session
                 }
             }
         )
@@ -1726,14 +1736,14 @@ export default class DedaloServer<T> {
                     }
     
                     case 'GET_ALL_WEBSOCKET':
-                        const promises: Array<Promise<{ id: string, common: T }>> = [];
+                        const promises: Array<Promise<{ id: string, session: T }>> = [];
                     
                         // Per ogni processo figlio
                         this.clusterWorkers.forEach(
                             (worker) => {
                                 // Inserisco in ids la promise in attesa degli id
                                 promises.push(
-                                    new Promise<{ id: string, common: T }>(
+                                    new Promise<{ id: string, session: T }>(
                                         (resolve) => {
                                             // Genero un id univoco per il messaggio
                                             let messageId: string | undefined = undefined;

@@ -1,14 +1,14 @@
 import ClientOptions from '../interfaces/ClientOptions';
 import Controller from "../classes/Controller";
-export default interface Options<T> {
+export default interface Options<T, K> {
     url?: string;
-    controllers: Array<typeof Controller<T>>;
+    controllers: Array<typeof Controller<T, K>>;
     responseType?: string;
     maxPostLength?: number;
-    auth?: {
-        authController: typeof Controller<T>;
-        defaultFnNames?: string[];
-        mustHaveConfirmFromAll?: boolean;
+    middleware?: {
+        controller: typeof Controller<T, K>;
+        defaultMiddlewares?: string[];
+        confirmFromAll?: boolean;
     };
     http?: ({
         enabled: false;
@@ -52,6 +52,7 @@ export default interface Options<T> {
         path: string;
         url?: string;
     }>;
-    common?: new () => T;
+    session?: new () => T;
+    temporarySession?: new () => K;
     log?: boolean;
 }
