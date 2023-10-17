@@ -1484,9 +1484,7 @@ export default class DedaloServer<T> {
         if(fnData.arguments.length > 0 && body !== undefined)
             fnData.arguments.forEach(
                 (arg: Argument) => {
-                    // Se è un argomento da utilizzare in locale, ignoro qualsiasi valore dalla richiesta
-                    if(arg.from === 'local')
-                        return;
+                    
 
                     // Se è presente tra i parametri della richiesta, lo inserisco
                     if((arg.from === 'query' || arg.from === 'any') && arg.name in query) {
@@ -1500,8 +1498,12 @@ export default class DedaloServer<T> {
                         if(arg.hasDefaultValue)
                             args.push(arg.defaultValue);
                         else {
-                            // Non c'è un parametro richiesto, lancio un'eccezione
-                            throw MissingParameterException;
+                            // Se è un argomento locale, inserisco "undefined" se non è presente un valore di default
+                            if(arg.from === 'local')
+                                args.push(undefined);
+                            else
+                                // Non c'è un parametro richiesto, lancio un'eccezione
+                                throw MissingParameterException;
                         }
                     }
                 }
