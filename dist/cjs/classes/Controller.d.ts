@@ -1,5 +1,5 @@
 import DedaloApi from './DedaloServer';
-export default class Controller<T, K> {
+export default class Controller<T> {
     params: {
         [key: string]: string;
     };
@@ -10,8 +10,7 @@ export default class Controller<T, K> {
         [key: string]: string;
     };
     session: T;
-    temporarySession: K;
-    api: DedaloApi<T, K>;
+    api: DedaloApi<T>;
     metadata?: any;
     headers: {
         [key: string]: string | string[];

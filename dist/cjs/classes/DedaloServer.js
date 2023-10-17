@@ -303,7 +303,6 @@ class DedaloServer {
         this.websocketClients = [];
         // Storage
         this.session = options.session;
-        this.temporarySession = options.temporarySession;
         // Altre Opzioni
         if (options.directories != undefined) {
             this.directories = [];
@@ -988,7 +987,6 @@ class DedaloServer {
                     query,
                     body,
                     session: (session == undefined) ? ((this.session == undefined) ? {} : new this.session()) : session,
-                    temporarySession: (this.temporarySession == undefined) ? {} : new this.temporarySession(),
                     metadata: fnData.metadata.metadata,
                     api: this,
                     contentType: this.responseType
@@ -1196,6 +1194,9 @@ class DedaloServer {
         // Se ci sono dei parametri e la funzione necessita di argomenti, li parso
         if (fnData.arguments.length > 0 && body !== undefined)
             fnData.arguments.forEach((arg) => {
+                // Se è un argomento da utilizzare in locale, ignoro qualsiasi valore dalla richiesta
+                if (arg.from === 'local')
+                    return;
                 // Se è presente tra i parametri della richiesta, lo inserisco
                 if ((arg.from === 'query' || arg.from === 'any') && arg.name in query) {
                     args.push(query[arg.name]);

@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.Permission = exports.NoAuthCheck = exports.AuthCheck = exports.FromBody = exports.FromQuery = exports.FromParams = exports.Delete = exports.Patch = exports.Put = exports.Post = exports.Get = exports.Url = exports.DedaloException = exports.Controller = exports.DedaloServer = void 0;
+exports.Permission = exports.NoAuthCheck = exports.AuthCheck = exports.FromLocal = exports.FromBody = exports.FromQuery = exports.FromParams = exports.Delete = exports.Patch = exports.Put = exports.Post = exports.Get = exports.Url = exports.DedaloException = exports.Controller = exports.DedaloServer = void 0;
 const DedaloServer_1 = __importDefault(require("./classes/DedaloServer"));
 exports.DedaloServer = DedaloServer_1.default;
 const Controller_1 = __importDefault(require("./classes/Controller"));
@@ -28,6 +28,8 @@ const FromQuery_1 = __importDefault(require("./decorators/Parameters/FromQuery")
 exports.FromQuery = FromQuery_1.default;
 const FromBody_1 = __importDefault(require("./decorators/Parameters/FromBody"));
 exports.FromBody = FromBody_1.default;
+const FromLocal_1 = __importDefault(require("./decorators/Parameters/FromLocal"));
+exports.FromLocal = FromLocal_1.default;
 const AuthCheck_1 = __importDefault(require("./decorators/Auth/AuthCheck"));
 exports.AuthCheck = AuthCheck_1.default;
 const NoAuthCheck_1 = __importDefault(require("./decorators/Auth/NoAuthCheck"));

@@ -1,12 +1,12 @@
 import ClientOptions from '../interfaces/ClientOptions';
 import Controller from "../classes/Controller";
-export default interface Options<T, K> {
+export default interface Options<T> {
     url?: string;
-    controllers: Array<typeof Controller<T, K>>;
+    controllers: Array<typeof Controller<T>>;
     responseType?: string;
     maxPostLength?: number;
     middleware?: {
-        controller: typeof Controller<T, K>;
+        controller: typeof Controller<T>;
         defaultMiddlewares?: string[];
         confirmFromAll?: boolean;
     };
@@ -53,6 +53,5 @@ export default interface Options<T, K> {
         url?: string;
     }>;
     session?: new () => T;
-    temporarySession?: new () => K;
     log?: boolean;
 }

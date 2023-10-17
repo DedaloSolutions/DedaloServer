@@ -15,7 +15,7 @@ import EndpointData from '../interfaces/EndpointData';
 import FunctionData from '../interfaces/FunctionData';
 import WebsocketData from '../interfaces/WebsocketData';
 import Formatter from '../interfaces/Formatter';
-export default class DedaloServer<T, K> {
+export default class DedaloServer<T> {
     protected url: string;
     protected responseType: string;
     protected cors: {
@@ -27,10 +27,10 @@ export default class DedaloServer<T, K> {
     };
     protected maxPostLength: number;
     protected urlMap: {
-        [method: string]: Array<EndpointData<T, K>>;
+        [method: string]: Array<EndpointData<T>>;
     };
     protected authFns: {
-        [key: string]: FunctionData<T, K>;
+        [key: string]: FunctionData<T>;
     };
     protected authOpt: {
         defaultFnNames: string[];
@@ -75,7 +75,6 @@ export default class DedaloServer<T, K> {
     protected readonly websocketContentType: string;
     protected readonly websocketBoundary: Buffer;
     protected session?: new () => T;
-    protected temporarySession?: new () => K;
     protected directories?: Array<{
         path: string;
         url: string;
@@ -91,7 +90,7 @@ export default class DedaloServer<T, K> {
      * @param authOpt Le opzioni di default per l'autenticazione
      * @param arrController I controller da inserire nelle RestApi
      */
-    constructor(options: Options<T, K>);
+    constructor(options: Options<T>);
     /**
      * Avvia tutti i server richiesti nella configurazione
      */
@@ -155,7 +154,7 @@ export default class DedaloServer<T, K> {
      * @param fn La funzione dal quale estrarre i parametri
      * @returns Un'array di parametri, con il nome, valore di default e tipo
      */
-    protected getArgsFromFunction(controller: typeof Controller<T, K>, fn: Function): Argument[];
+    protected getArgsFromFunction(controller: typeof Controller<T>, fn: Function): Argument[];
     /**
      * Estrapola un'array di parametri per una funzione, da un body
      * @param fnData I dati riguardanti la funzione
@@ -163,7 +162,7 @@ export default class DedaloServer<T, K> {
      * @param body Il body da cui estrapolare i dati
      * @returns Restituisce un'array di dati presi dal body, nell'ordine richiesto dalla funzione
      */
-    protected getArgsFromBody(fnData: FunctionData<T, K>, params: {
+    protected getArgsFromBody(fnData: FunctionData<T>, params: {
         [key: string]: any;
     }, query: {
         [key: string]: any;
@@ -176,7 +175,7 @@ export default class DedaloServer<T, K> {
      * @param method Il metodo nel quale cercarlo. Se non specificato, cerca in tutti i metodi possibili
      * @returns L'istanza dell'endpoint o undefined
      */
-    protected findEndpoint(url: string, method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'): EndpointData<T, K> | undefined;
+    protected findEndpoint(url: string, method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'): EndpointData<T> | undefined;
     /**
      * Ottiene un'array di websocket con i relativi dati collegati
      */

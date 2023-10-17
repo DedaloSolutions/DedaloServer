@@ -1,5 +1,5 @@
 import FunctionData from "./FunctionData";
-export default interface EndpointData<T, K> extends FunctionData<T, K> {
+export default interface EndpointData<T> extends FunctionData<T> {
     url: string;
     metadata: {
         endpoint?: Array<{
