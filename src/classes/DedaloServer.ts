@@ -44,7 +44,7 @@ const CannotSerializeException = new DedaloException('Impossible to serialize re
 const MissingParameterException = new DedaloException('Parameter missing', 400);
 
 
-export default class DedaloServer<T, K> {
+export default class DedaloServer<T> {
     // Opzioni generiche
     protected url: string; // L'url iniziale delle api
     protected responseType: string = 'application/json'; // Il tipo di risposta da restituire 
@@ -55,11 +55,11 @@ export default class DedaloServer<T, K> {
 
     // Mappa degli endpoint
     protected urlMap: {
-        [method: string]: Array<EndpointData<T, K>> 
+        [method: string]: Array<EndpointData<T>> 
     };
 
     // Opzioni di autorizzazione
-    protected authFns: { [key: string]: FunctionData<T, K> } = {}; // Funzioni di autorizzazione
+    protected authFns: { [key: string]: FunctionData<T> } = {}; // Funzioni di autorizzazione
     protected authOpt: { defaultFnNames: string[], mustHaveConfirmFromAll: boolean }; // Opzioni di autorizzazione
 
     // Opzioni Server
@@ -77,9 +77,8 @@ export default class DedaloServer<T, K> {
     protected readonly websocketContentType: string = 'application/json';
     protected readonly websocketBoundary: Buffer = Buffer.from('\r\n');
 
-    // Storage temporaneo e non
+    // Storage
     protected session?: new () => T;
-    protected temporarySession?: new () => K;
 
     // Altre Opzioni 
     protected directories?: Array<{ path: string, url: string }>;
@@ -334,7 +333,7 @@ export default class DedaloServer<T, K> {
      * @param authOpt Le opzioni di default per l'autenticazione
      * @param arrController I controller da inserire nelle RestApi
      */
-    constructor(options: Options<T, K>) {
+    constructor(options: Options<T>) {
         // Formatto correttamente l'url
         options.url = (options.url == undefined) ? '/' : options.url;
         options.url = options.url.startsWith('/') ? options.url.slice(1) : options.url; // Rimuovo lo slash iniziale
@@ -379,7 +378,6 @@ export default class DedaloServer<T, K> {
 
         // Storage
         this.session = options.session;
-        this.temporarySession = options.temporarySession;
 
         // Altre Opzioni
         if(options.directories != undefined) {
@@ -503,7 +501,7 @@ export default class DedaloServer<T, K> {
                     const args: Argument[] | undefined = this.getArgsFromFunction(controller, fn);
 
                     // Dichiaro le informazioni riguardo la funzione
-                    const fnData: Omit<EndpointData<T, K>, 'url'> = {
+                    const fnData: Omit<EndpointData<T>, 'url'> = {
                         controller: controller,
                         function: fn,
                         arguments: args,
@@ -1242,7 +1240,6 @@ export default class DedaloServer<T, K> {
                 body,
 
                 session: (session == undefined) ? ((this.session == undefined) ? {} : new this.session()) : session,
-                temporarySession: (this.temporarySession == undefined) ? {} : new this.temporarySession(),
                 metadata: fnData.metadata.metadata,
 
                 api: this,
@@ -1428,7 +1425,7 @@ export default class DedaloServer<T, K> {
      * @param fn La funzione dal quale estrarre i parametri
      * @returns Un'array di parametri, con il nome, valore di default e tipo
      */
-    protected getArgsFromFunction(controller: typeof Controller<T, K>, fn: Function): Argument[] {
+    protected getArgsFromFunction(controller: typeof Controller<T>, fn: Function): Argument[] {
         const fnString = fn.toString();
         const fnSignature: string = fnString.split('(', 2)[1].split(')', 2)[0]; // Ottengo il contenuto tra le due parentesi tonde
         const parametersMetadata = Reflect.getMetadata(parametersSymbol, controller.prototype, fn.name);
@@ -1479,7 +1476,7 @@ export default class DedaloServer<T, K> {
      * @param body Il body da cui estrapolare i dati
      * @returns Restituisce un'array di dati presi dal body, nell'ordine richiesto dalla funzione
      */
-    protected getArgsFromBody(fnData: FunctionData<T, K>, params: { [key: string]: any }, query: { [key: string]: any }, body: { [key: string]: any }): Array<any> {
+    protected getArgsFromBody(fnData: FunctionData<T>, params: { [key: string]: any }, query: { [key: string]: any }, body: { [key: string]: any }): Array<any> {
         // Ottengo gli argomenti, tratti dal body e dalla query
         const args: Array<any> = [];
     
@@ -1487,6 +1484,10 @@ export default class DedaloServer<T, K> {
         if(fnData.arguments.length > 0 && body !== undefined)
             fnData.arguments.forEach(
                 (arg: Argument) => {
+                    // Se è un argomento da utilizzare in locale, ignoro qualsiasi valore dalla richiesta
+                    if(arg.from === 'local')
+                        return;
+
                     // Se è presente tra i parametri della richiesta, lo inserisco
                     if((arg.from === 'query' || arg.from === 'any') && arg.name in query) {
                         args.push(query[arg.name]);

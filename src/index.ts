@@ -26,6 +26,7 @@ import Patch from './decorators/Endpoint/Patch';
 import FromParams from './decorators/Parameters/FromParams';
 import FromQuery from './decorators/Parameters/FromQuery';
 import FromBody from './decorators/Parameters/FromBody';
+import FromLocal from './decorators/Parameters/FromLocal';
 
 import AuthCheck from './decorators/Auth/AuthCheck';
 import NoAuthCheck from './decorators/Auth/NoAuthCheck';
@@ -36,6 +37,6 @@ export { DedaloServer, Controller, DedaloException }
 export { Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage }
 export { Url }
 export { Get, Post, Put, Patch, Delete }
-export { FromParams, FromQuery, FromBody }
+export { FromParams, FromQuery, FromBody, FromLocal }
 export { AuthCheck, NoAuthCheck }
 export { Permission }

@@ -2,15 +2,14 @@ import DedaloApi from './DedaloServer';
 import DedaloException from './DedaloException';
 
 // Classe per distinguere i Controller
-export default class Controller<T, K> {
+export default class Controller<T> {
     params!: { [key: string]: string };
     query!: { [key: string]: string };
     body!: { [key: string]: string };
     
     session!: T;
-    temporarySession!: K;
     
-    api!: DedaloApi<T, K>;
+    api!: DedaloApi<T>;
     metadata?: any;
 
     headers!: { [key: string]: string | string[] };
