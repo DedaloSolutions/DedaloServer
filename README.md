@@ -21,7 +21,7 @@ A simple base for build rest apis using HTTP, HTTPS and Websocket protocols; wri
 1. Clone the repository:
 
    ```bash
-   git clone https://github.com/elix01/DedaloAPI.git
+   git clone https://github.com/DedaloSolutions/DedaloAPI.git
    ```
 
 2. Install the dependencies:
@@ -97,8 +97,8 @@ A simple base for build rest apis using HTTP, HTTPS and Websocket protocols; wri
 
 The API offer an a authorization system:
 
-- You can define, in the API constructor, under **auth property**:
-  - **The class** that will contain all the function for authorize the call of an endpoint
+- You can define, in the API constructor, under **middleware property**:
+  - **The controller** that will contain all the function for authorize the call of an endpoint
   - **The names of the functions that will be called before every endpoint** (excepts the ones with **@noAuthCheck** decorator). The parameters will be populated from the request's data as the endpoints.
   - **If the check must pass on every auth function, or if one it's enough.** You can set it through **mustHaveConfirmFromAll** boolean.
 - The authorization can be overwritten by the:
