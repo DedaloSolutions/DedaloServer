@@ -1,6 +1,6 @@
 {
-  "name": "@dedalosolutions/DedaloAPI",
-  "version": "0.0.2",
+  "name": "@dedalosolutions/dedalo-api",
+  "version": "0.0.3",
   "description": "A simple base for build a RestApi using HTTP, HTTPS and Websocket protocols written in typescript",
   "main": "dist/cjs/index.js",
   "module": "dist/esm/index.js",
@@ -32,7 +32,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+git@github.com:DedaloSolutions/DedaloAPI.git"
+    "url": "https://github.com/DedaloSolutions/DedaloAPI.git"
   },
   "bugs": {
     "url": "https://github.com/DedaloSolutions/DedaloAPI/issues"
