@@ -33,10 +33,20 @@ import NoAuthCheck from './decorators/Auth/NoAuthCheck';
 
 import Permission from './decorators/Metadata/Metadata';
 
-export { DedaloServer, Controller, DedaloException }
-export { Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage }
-export { Url }
-export { Get, Post, Put, Patch, Delete }
-export { FromParams, FromQuery, FromBody, FromLocal }
-export { AuthCheck, NoAuthCheck }
-export { Permission }
+export {
+	DedaloServer, Controller, DedaloException
+};
+export {
+	Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage
+};
+export { Url };
+export {
+	Get, Post, Put, Patch, Delete
+};
+export {
+	FromParams, FromQuery, FromBody, FromLocal
+};
+export {
+	AuthCheck, NoAuthCheck
+};
+export { Permission };
