@@ -1239,6 +1239,9 @@ export default class DedaloServer<T> {
                 query,
                 body,
 
+                method,
+                url,
+
                 session: (session == undefined) ? ((this.session == undefined) ? {} : new this.session()) : session,
                 metadata: fnData.metadata.metadata,
 

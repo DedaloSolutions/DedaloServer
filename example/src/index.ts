@@ -2,19 +2,24 @@
 import 'reflect-metadata';
 
 import DedaloServer from "../../src/classes/DedaloServer";
-import { Auth } from "./Auth";
+import Session from './Session';
+import Auth from "./Auth";
 import { ExampleController } from "./controllers/ExampleController";
-import { Common } from './Common';
 
 export default new DedaloServer({
-    url: '/api',
     controllers: [ ExampleController ],
-    http: true,
-    websocket: true,
-    auth: {
-        authController: Auth,
-        defaultFnNames: ['ofCourse'] // The function to always call before any endpoint
+    http: {
+        enabled: true,
+        port: 81
     },
-    common: Common,
+    websocket: {
+        enabled: true,
+        onHttp: true
+    },
+    middleware: {
+        controller: Auth,
+        defaultMiddlewares: ['ofCourse'] // The function to always call before any endpoint
+    },
+    session: Session,
     log: true
 });

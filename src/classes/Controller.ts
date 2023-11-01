@@ -7,6 +7,9 @@ export default class Controller<T> {
     query!: { [key: string]: string };
     body!: { [key: string]: string };
     
+    method!: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    url!: string;
+
     session!: T;
     
     api!: DedaloApi<T>;

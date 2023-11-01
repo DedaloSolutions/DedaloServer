@@ -1,4 +1,4 @@
-import { Common } from "../Common";
+import Session from "../Session";
 import {
     Controller, Url,
     Get, Post, Put, Patch, Delete,
@@ -10,7 +10,7 @@ import {
 
 
 @Url()
-export class ExampleController extends Controller<Common> {
+export class ExampleController extends Controller<Session> {
     
     /**
      * Some classic hello world endpoints
@@ -88,7 +88,7 @@ export class ExampleController extends Controller<Common> {
     public getName() {
         // The "common" variable is just a empty object ({}) if you don't specify any class in the API constructor
         // Keep in mind that the "common" keeps his value only with the websocket connections
-        return 'Your name is: ' + this.common.name;
+        return 'Your name is: ' + this.session.name;
     }
 
     /**
@@ -96,7 +96,7 @@ export class ExampleController extends Controller<Common> {
      */
     @Get('/setName')
     public setName(name: string) {
-        this.common.name = name;
+        this.session.name = name;
         return 'Name setted';
     }
 

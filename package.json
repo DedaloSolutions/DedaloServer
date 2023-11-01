@@ -1,9 +1,8 @@
 {
   "name": "@dedalosolutions/dedalo-api",
-  "version": "0.0.3",
+  "version": "0.0.5",
   "description": "A simple base for build a RestApi using HTTP, HTTPS and Websocket protocols written in typescript",
   "main": "dist/cjs/index.js",
-  "module": "dist/esm/index.js",
   "scripts": {
     "lint": "eslint src/*.ts --fix",
     "precompile": "rimraf dist",

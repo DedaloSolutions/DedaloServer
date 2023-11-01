@@ -1,4 +1,4 @@
-import { Common } from "./Common";
+import Session from "./Session";
 import {
     Controller, Url,
     Get, Post, Put, Patch, Delete,
@@ -7,7 +7,7 @@ import {
     DedaloException
 } from "../../src";
 
-export class Auth extends Controller<Common> {
+export default class Auth extends Controller<Session> {
 
     /**
      * An authorization function that always allows access
