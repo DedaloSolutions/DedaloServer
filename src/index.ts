@@ -11,6 +11,7 @@ import EndpointData from './interfaces/EndpointData';
 import File from './interfaces/File';
 import Formatter from './interfaces/Formatter';
 import FunctionData from './interfaces/FunctionData';
+import MiscellaneousData from './interfaces/MiscellaneousData';
 import WebsocketData from './interfaces/WebsocketData';
 import WebsocketHandshakeMessage from './interfaces/WebsocketHandshakeMessage';
 import WebsocketMessage from './interfaces/WebsocketMessage';
@@ -20,24 +21,28 @@ import Url from './decorators/Url/Url';
 import Get from './decorators/Endpoint/Get';
 import Post from './decorators/Endpoint/Post';
 import Put from './decorators/Endpoint/Put';
-import Delete from './decorators/Endpoint/Delete';
 import Patch from './decorators/Endpoint/Patch';
+import Delete from './decorators/Endpoint/Delete';
 
 import FromParams from './decorators/Parameters/FromParams';
 import FromQuery from './decorators/Parameters/FromQuery';
 import FromBody from './decorators/Parameters/FromBody';
 import FromLocal from './decorators/Parameters/FromLocal';
 
+import IgnoreMissingParams from './decorators/Miscellaneous/IgnoreMissingParams';
+
 import AuthCheck from './decorators/Auth/AuthCheck';
 import NoAuthCheck from './decorators/Auth/NoAuthCheck';
 
-import Permission from './decorators/Metadata/Metadata';
+import Metadata from './decorators/Metadata/Metadata';
+
+
 
 export {
 	DedaloServer, Controller, DedaloException
 };
 export {
-	Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage
+	Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, MiscellaneousData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage
 };
 export { Url };
 export {
@@ -46,7 +51,8 @@ export {
 export {
 	FromParams, FromQuery, FromBody, FromLocal
 };
+export {IgnoreMissingParams};
 export {
 	AuthCheck, NoAuthCheck
 };
-export { Permission };
+export { Metadata };

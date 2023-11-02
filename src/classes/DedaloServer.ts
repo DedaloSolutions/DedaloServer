@@ -27,7 +27,9 @@ import controllerSymbol from '../decorators/Url/Symbol';
 import endpointSymbol from '../decorators/Endpoint/Symbol';
 import authSymbol from '../decorators/Auth/Symbol';
 import parametersSymbol from '../decorators/Parameters/Symbol';
-import metadataSymbol from '../decorators/Parameters/Symbol'
+import metadataSymbol from '../decorators/Parameters/Symbol';
+import miscellaneousSymbol from '../decorators/Miscellaneous/Symbol';
+
 
 import Formatter from '../interfaces/Formatter';
 import WebsocketHandshakeMessage from '../interfaces/WebsocketHandshakeMessage';
@@ -51,7 +53,7 @@ export default class DedaloServer<T> {
 
     // Configurazione HTTP
     protected cors: { enabled: false } | { enabled: true, domains?: Array<string>, headers?: Array<string> };
-    protected maxPostLength: number = 1e6; // Massima lunghezza di una POST (default: 1)
+    protected maxPostLength: number = 1e6; // Massima lunghezza di una POST (default: 1e6)
 
     // Mappa degli endpoint
     protected urlMap: {
@@ -509,7 +511,8 @@ export default class DedaloServer<T> {
                         metadata: {
                             endpoint: Reflect.getMetadata(endpointSymbol, controller.prototype, fnName),
                             check: Reflect.getMetadata(authSymbol, controller.prototype, fnName),
-                            metadata: Reflect.getMetadata(metadataSymbol, controller.prototype, fnName)
+                            metadata: Reflect.getMetadata(metadataSymbol, controller.prototype, fnName),
+                            miscellaneaous: Reflect.getMetadata(miscellaneousSymbol, controller.prototype, fnName)
                         }
                     }
 
@@ -1479,7 +1482,7 @@ export default class DedaloServer<T> {
      * @param body Il body da cui estrapolare i dati
      * @returns Restituisce un'array di dati presi dal body, nell'ordine richiesto dalla funzione
      */
-    protected getArgsFromBody(fnData: FunctionData<T>, params: { [key: string]: any }, query: { [key: string]: any }, body: { [key: string]: any }): Array<any> {
+    protected getArgsFromBody(fnData: FunctionData<T> | EndpointData<T>, params: { [key: string]: any }, query: { [key: string]: any }, body: { [key: string]: any }): Array<any> {
         // Ottengo gli argomenti, tratti dal body e dalla query
         const args: Array<any> = [];
     
@@ -1487,8 +1490,6 @@ export default class DedaloServer<T> {
         if(fnData.arguments.length > 0 && body !== undefined)
             fnData.arguments.forEach(
                 (arg: Argument) => {
-                    
-
                     // Se è presente tra i parametri della richiesta, lo inserisco
                     if((arg.from === 'query' || arg.from === 'any') && arg.name in query) {
                         args.push(query[arg.name]);
@@ -1501,8 +1502,8 @@ export default class DedaloServer<T> {
                         if(arg.hasDefaultValue)
                             args.push(arg.defaultValue);
                         else {
-                            // Se è un argomento locale, inserisco "undefined" se non è presente un valore di default
-                            if(arg.from === 'local')
+                            // Se è un argomento locale o le funzione ignora i parametri mancanti, inserisco "undefined" se non è presente un valore di default
+                            if(arg.from === 'local' || ('metadata' in fnData && fnData.metadata.miscellaneaous?.ignoreMissingParameters))
                                 args.push(undefined);
                             else
                                 // Non c'è un parametro richiesto, lancio un'eccezione
@@ -1511,11 +1512,17 @@ export default class DedaloServer<T> {
                     }
                 }
             );
-        else
-            // Se non ci sono parametri, controllo se c'è almeno un'argomento obbligatorio
-            if(fnData.needAtLeastOneArgument)
-                // Mancano degli argomenti, lancio un'eccezione
-                throw MissingParameterException;
+        else {
+            // Se non ci sono parametri e la funzione ignora i parametri mancanti
+            if(('metadata' in fnData && fnData.metadata.miscellaneaous?.ignoreMissingParameters))
+                // Restituisco un'array di undefined
+                return fnData.arguments.map(() => undefined);
+            else
+                // Altrimenti controllo se c'è almeno un'argomento obbligatorio
+                if(fnData.needAtLeastOneArgument)
+                    // Mancano degli argomenti, lancio un'eccezione
+                    throw MissingParameterException;
+        }
             
         return args;
     }

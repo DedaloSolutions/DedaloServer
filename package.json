@@ -1,6 +1,6 @@
 {
   "name": "@dedalosolutions/dedalo-api",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "description": "A simple base for build a RestApi using HTTP, HTTPS and Websocket protocols written in typescript",
   "main": "dist/cjs/index.js",
   "scripts": {
@@ -9,11 +9,8 @@
     "compile": "npm run compile:cjs",
     "compile:esm": "tsc --module ESNext --target ES2016 --outDir dist/esm",
     "compile:cjs": "tsc --module CommonJS --outDir dist/cjs",
-    "minify": "npm run minify:cjs",
-    "minify:esm": "babel-minify ./dist/esm --outDir ./dist/esm --sourceType module",
-    "minify:cjs": "babel-minify ./dist/cjs --outDir ./dist/cjs --sourceType script",
     "obfuscate": "javascript-obfuscator dist -o dist --target node",
-    "build": "npm run lint && npm run compile && npm run minify && npm run obfuscate"
+    "build": "npm run lint && npm run compile && npm run obfuscate"
   },
   "files": [
     "dist/**/*"
@@ -36,7 +33,6 @@
     "@types/mime": "^3.0.1",
     "@types/ws": "^8.5.4",
     "@typescript-eslint/eslint-plugin": "^6.9.0",
-    "babel-minify": "^0.5.2",
     "eslint": "^8.52.0",
     "javascript-obfuscator": "^4.1.0",
     "rimraf": "^5.0.5",
