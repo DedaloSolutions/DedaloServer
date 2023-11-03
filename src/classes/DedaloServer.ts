@@ -1243,7 +1243,7 @@ export default class DedaloServer<T> {
                 body,
 
                 method,
-                url,
+                url: splittedUrl.join('?'),
 
                 session: (session == undefined) ? ((this.session == undefined) ? {} : new this.session()) : session,
                 metadata: fnData.metadata.metadata,
