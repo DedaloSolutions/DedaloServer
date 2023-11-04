@@ -48,6 +48,7 @@ const MissingParameterException = new DedaloServerException('Parameter missing',
 
 export default class DedaloServer<T> {
     // Opzioni generiche
+    protected name: string;
     protected url: string; // L'url iniziale delle api
     protected responseType: string = 'application/json'; // Il tipo di risposta da restituire 
 
@@ -339,6 +340,9 @@ export default class DedaloServer<T> {
      * @param arrController I controller da inserire nelle RestApi
      */
     constructor(options: Options<T>) {
+        // Salvo il nome
+        this.name = options.name;
+
         // Formatto correttamente l'url
         options.url = (options.url == undefined) ? '/' : options.url;
         options.url = options.url.startsWith('/') ? options.url.slice(1) : options.url; // Rimuovo lo slash iniziale

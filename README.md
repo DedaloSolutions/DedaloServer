@@ -56,6 +56,12 @@ A simple base for build rest apis using HTTP, HTTPS and Websocket protocols; wri
   
   These decorators accept a optional parameter (that has the default value of **"/"**) that is the url of the endpoint. A **url** can have some parameters, in the form of **:parameterName**; for example: /users/:id.
 
+  <br>
+
+  Also, there are some miscellaneous decorators:
+    - @Silent() - To not log anything when a request is made
+    - @IgnoreMissingParams() - To not check if all the required parameters are present
+
   </br>
 
   Every parameters specified in the **endpoint function** will be automatically popolated from the request's **url** parameters, query data or body. The priority order is:

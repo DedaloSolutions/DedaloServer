@@ -7,7 +7,7 @@ import {
     DedaloServerException
 } from "../../src";
 
-export default class Auth extends Controller<Session> {
+export default class Middleware extends Controller<Session> {
 
     /**
      * An authorization function that always allows access

@@ -3,6 +3,7 @@ import Controller from "../classes/Controller"
 
 export default interface Options<T> {
     url?: string,
+    name: string,
     controllers: Array<typeof Controller<T>>,
     responseType?: string,
     maxPostLength?: number, 
