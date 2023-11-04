@@ -1,4 +1,4 @@
-# Dedalo API
+# Dedalo Server
 
 A simple base for build rest apis using HTTP, HTTPS and Websocket protocols; written in typescript.
 
@@ -21,13 +21,13 @@ A simple base for build rest apis using HTTP, HTTPS and Websocket protocols; wri
 1. Clone the repository:
 
    ```bash
-   git clone https://github.com/DedaloSolutions/DedaloAPI.git
+   git clone https://github.com/DedaloSolutions/DedaloServer.git
    ```
 
 2. Install the dependencies:
 
    ```bash
-   cd DedaloAPI && npm install
+   cd DedaloServer && npm install
    ```
 
 3. Build the project:
