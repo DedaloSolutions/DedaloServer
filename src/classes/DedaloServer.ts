@@ -70,7 +70,7 @@ export default class DedaloServer<T> {
     // Opzioni Server
     protected http: { enabled: false } | { enabled: true, port?: number };
     protected https: { enabled: false } | { enabled: true, port?: number, keyPath: string, certPath: string };
-    protected websocket: { enabled: false } | { enabled: true, onHttp?: boolean | number, onHttps?: boolean, reverseClients?: { friendlyName: string, clients: Array<string | ClientOptions> } };
+    protected websocket: { enabled: false } | { enabled: true, onHttp?: boolean | number, onHttps?: boolean, reverseClients?: Array<ClientOptions> };
 
     // Cluster
     protected clusterWorkers: Array<Worker>; // Array di processi figli, se il cluster è attivo
@@ -685,7 +685,7 @@ export default class DedaloServer<T> {
         // WebSocket
         if(this.websocket.enabled) {
             // Dichiaro la funzione per inizializzare una nuova connessione websocket
-            const initWebsocket = async (ws: WebSocket) => {
+            const initWebsocket = async (ws: WebSocket, options?: ClientOptions) => {
                 // Genero le informazioni relative al websocket
                 const wsData: WebsocketData<T> = {
                     id: '',
@@ -740,7 +740,7 @@ export default class DedaloServer<T> {
                 this.websocketClients.push(wsData);
     
                 // Loggo la connessione del websocket
-                if(this.log)
+                if(this.log && (options === undefined || (options.silent !== true)))
                     console.log('[' + process.pid + '] New websocket client with id: ' + wsData.id);
     
                 // Aggiungo l'evento per la ricezione dei messaggi
@@ -819,13 +819,17 @@ export default class DedaloServer<T> {
             // Se sono presenti dei websocket inversi
             if(this.websocket.reverseClients != undefined) {
                 // Dichiaro la funzione per inizializzare un websocket al contrario
-                const initReverseWebsocket = (address: string, timeoutReconnect?: number) => {
+                const initReverseWebsocket = (options: ClientOptions) => {
                     try {
+                        // Formatto l'indirizzo
+                        const address = (typeof options !== 'string' && options.useSecureConnection ? 'wss' : 'ws') + '://' + 
+                                        (typeof options === 'string' ? options : options.address);
+
                         // Inizializzo una connessione websocket
                         const websocket = new WebSocket(address);
                     
                         // Inizializzo il websocket come se fosse un client
-                        initWebsocket(websocket);
+                        initWebsocket(websocket, options);
 
                         // Aggiungo l'evento per l'apertura e quindi l'invio dell'handshake
                         websocket.on('open',
@@ -836,7 +840,7 @@ export default class DedaloServer<T> {
                                 // Costruisco il messaggio
                                 const message: WebsocketHandshakeMessage = {
                                     apiPrefix: this.url,
-                                    friendlyName: this.websocket.reverseClients!.friendlyName
+                                    friendlyName: options.friendlyName
                                 }
 
                                 // Serializzo il messaggio
@@ -851,7 +855,7 @@ export default class DedaloServer<T> {
                         websocket.on('error', () => {});
 
                         // Controllo se è specificato un timeout di riconnessione
-                        if(timeoutReconnect != undefined)
+                        if(options.timeoutReconnect != undefined)
                             // Al momento della chiusura
                             websocket.on('close',
                                 () => {
@@ -859,9 +863,9 @@ export default class DedaloServer<T> {
                                     setTimeout(
                                         () => {
                                             // Tento la riconnessione
-                                            initReverseWebsocket(address, timeoutReconnect);
+                                            initReverseWebsocket(options);
                                         },
-                                    timeoutReconnect);
+                                    options.timeoutReconnect);
                                 }
                             );
                     } catch (exception) {
@@ -870,14 +874,10 @@ export default class DedaloServer<T> {
                 }
 
                 // Per ogni client
-                for(const options of this.websocket.reverseClients.clients) {
-                    // Costruisco l'indirizzo al quale connettermi
-                    const address = (typeof options !== 'string' && options.useSecureConnection ? 'wss' : 'ws') + '://' + 
-                                    (typeof options === 'string' ? options : options.address);
-
+                for(const options of this.websocket.reverseClients) 
                     // Inizializzo una connessione websocket
-                    initReverseWebsocket(address, (typeof options !== 'string' && options.timeoutReconnect) ? options.timeoutReconnect : undefined);
-                }
+                    initReverseWebsocket(options);
+                
             }
         }
     }

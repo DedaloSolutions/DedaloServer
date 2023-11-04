@@ -14,7 +14,7 @@ export default interface Options<T> {
     http?: ({ enabled: false } | { enabled: true, port?: number }) | boolean,
     https?: ({ enabled: true, port?: number, keyPath: string, certPath: string } |
            { enabled: false }) | false,
-    websocket?: ({ enabled: true, onHttp?: boolean | number, onHttps?: boolean, reverseClients?: { friendlyName: string, clients: Array<string | ClientOptions> } } |
+    websocket?: ({ enabled: true, onHttp?: boolean | number, onHttps?: boolean, reverseClients?: Array<ClientOptions> } |
                { enabled: false }) | boolean,
     cors?: ({ enabled: true, domains?: Array<string>, headers?: Array<string> } |
           { enabled: false }) | boolean
