@@ -11,7 +11,7 @@ import 'reflect-metadata';
 import { WebSocketServer, WebSocket } from 'ws';
 
 import Controller from './Controller';
-import DedaloException from './DedaloException';
+import DedaloServerException from './DedaloServerException';
 
 import Argument from '../interfaces/Argument';
 import ClientOptions from '../interfaces/ClientOptions';
@@ -30,20 +30,20 @@ import parametersSymbol from '../decorators/Parameters/Symbol';
 import metadataSymbol from '../decorators/Parameters/Symbol';
 import miscellaneousSymbol from '../decorators/Miscellaneous/Symbol';
 
-
 import Formatter from '../interfaces/Formatter';
 import WebsocketHandshakeMessage from '../interfaces/WebsocketHandshakeMessage';
 
 
+
 // Eccezioni
-const MethodOrUrlUndefinedException = new DedaloException('Method or url not defined', 500);
-const UrlNotFoundException = new DedaloException('Not found', 404);
-const UnauthorizatedException = new DedaloException('Authentication not valid', 401);
-const CannotHandleRequestException = new DedaloException('The server could\'t understand the request', 400);
-const GenericException = new DedaloException('Internal Server Error', 500);
-const CannotDeserializeException = new DedaloException('Impossible to parse body', 500);
-const CannotSerializeException = new DedaloException('Impossible to serialize response', 500);
-const MissingParameterException = new DedaloException('Parameter missing', 400);
+const MethodOrUrlUndefinedException = new DedaloServerException('Method or url not defined', 500);
+const UrlNotFoundException = new DedaloServerException('Not found', 404);
+const UnauthorizatedException = new DedaloServerException('Authentication not valid', 401);
+const CannotHandleRequestException = new DedaloServerException('The server could\'t understand the request', 400);
+const GenericException = new DedaloServerException('Internal Server Error', 500);
+const CannotDeserializeException = new DedaloServerException('Impossible to parse body', 500);
+const CannotSerializeException = new DedaloServerException('Impossible to serialize response', 500);
+const MissingParameterException = new DedaloServerException('Parameter missing', 400);
 
 
 export default class DedaloServer<T> {
@@ -59,6 +59,9 @@ export default class DedaloServer<T> {
     protected urlMap: {
         [method: string]: Array<EndpointData<T>> 
     };
+    protected controllerFns: {
+        [controllerName: string]: Array<{ name: string, instance: Function }>
+    }
 
     // Opzioni di autorizzazione
     protected authFns: { [key: string]: FunctionData<T> } = {}; // Funzioni di autorizzazione
@@ -113,7 +116,7 @@ export default class DedaloServer<T> {
 
                 // Se non c'è, non so come parsare il contenuto
                 if(boundaryStr == undefined)
-                    throw new DedaloException('Cannot get boundary of form-data', 400);
+                    throw new DedaloServerException('Cannot get boundary of form-data', 400);
 
                 // Ottengo boundary e ritorno a capo come buffers
                 const returnLine = Buffer.from('\r\n');
@@ -355,6 +358,7 @@ export default class DedaloServer<T> {
 
         // Mappa degli endpoint
         this.urlMap = {};
+        this.controllerFns = {};
 
         // Opzioni di autorizzazione
         this.authFns = {};
@@ -466,7 +470,6 @@ export default class DedaloServer<T> {
 
                 // Inserisco la funzione all'interno dell'oggetto
                 this.authFns[fnName] = {
-                    controller: options.middleware.controller,
                     function: fn,
                     arguments: args,
                     needAtLeastOneArgument: args.some((arg) => !arg.hasDefaultValue)
@@ -489,22 +492,31 @@ export default class DedaloServer<T> {
                 url = url.endsWith('/') ? url : url + '/'; // Aggiungo lo slash finale, se mancante
                 url = (url === '/') ? '' : url;
 
-
                 // Ottengo i nomi delle proprietà statiche del controller
-                let fnNames: Array<string> = Object.getOwnPropertyNames(controller.prototype);
+                const fnNames: Array<string> = Object.getOwnPropertyNames(controller.prototype).filter(
+                    (fnName) => {
+                        return !['constructor'].includes(fnName) && typeof (<any> controller.prototype)[fnName] === 'function';
+                    }
+                );
+
+                // Aggiungo le funzioni nella mappa dei controller
+                this.controllerFns[controller.name] = fnNames.map(
+                    (fnName) => {
+                        return {
+                            name: fnName,
+                            instance: (controller.prototype as any)[fnName]
+                        };
+                    }
+                );
 
                 for(const fnName of fnNames) {
-                    // Estraggo solo le funzioni non statiche
-                    if(fnName === 'constructor' || typeof (<any> controller.prototype)[fnName] !== 'function')
-                        continue;
-
                     // Ottengo la funzione e gli argomenti che richiede
                     const fn: Function = (<any> controller.prototype)[fnName];
                     const args: Argument[] | undefined = this.getArgsFromFunction(controller, fn);
 
                     // Dichiaro le informazioni riguardo la funzione
                     const fnData: Omit<EndpointData<T>, 'url'> = {
-                        controller: controller,
+                        controllerName: controller.name,
                         function: fn,
                         arguments: args,
                         needAtLeastOneArgument: args.some((arg) => !arg.hasDefaultValue),
@@ -546,14 +558,10 @@ export default class DedaloServer<T> {
                                 ...fnData
                             });
                         }
-
-                        // Elimino i metadata degli endpoint
-                        delete fnData.metadata.endpoint;
                     }
                 }
             }
         );
-
 
         // Se il cluster è abilitato
         if(this.clusterOpt != undefined && this.clusterOpt.enabled) {
@@ -1012,8 +1020,10 @@ export default class DedaloServer<T> {
 
             // Se il metodo è uno gestito dagli endpoint
             if(request.method === 'GET' || request.method === 'POST' || request.method === 'PUT' || request.method === 'PATCH' || request.method === 'DELETE') {
+                const endpoint = this.findEndpoint(request.url, request.method);
+
                 // Loggo la richiesta
-                if(this.log)
+                if(this.log && (endpoint == undefined || endpoint.metadata.miscellaneaous?.silent !== true))
                     console.log('[' + process.pid + '] HTTP request ' + request.method + ' to "' + request.url + '"');
 
                 // Controllo se sono specificate della cartelle e se è una richiesta GET
@@ -1069,13 +1079,13 @@ export default class DedaloServer<T> {
             throw CannotHandleRequestException;
         } catch (exception: any) {
             if(exception instanceof Error) 
-                exception = new DedaloException(exception.message, 500);
+                exception = new DedaloServerException(exception.message, 500);
             else if(typeof exception === 'string')
-                exception = new DedaloException(exception, 500);
-            else if(!(exception instanceof DedaloException))
+                exception = new DedaloServerException(exception, 500);
+            else if(!(exception instanceof DedaloServerException))
                 exception = GenericException;
 
-            if(exception instanceof DedaloException) {
+            if(exception instanceof DedaloServerException) {
                 // Stampo l'errore nella richiesta HTTP
                 const result = await this.serialize(this.formatError(exception));
 
@@ -1122,12 +1132,15 @@ export default class DedaloServer<T> {
             url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
             url = (url === '/') ? '' : url;
             
+            // Cerco l'endpoint
+            const endpoint = this.findEndpoint(messageHeader.url, messageHeader.method);
+
             // Loggo la richiesta
-            if(this.log)
+            if(this.log && (endpoint == undefined || endpoint.metadata.miscellaneaous?.silent !== true))
                 console.log('[' + process.pid + '] Websocket request ' + messageHeader.method + ' to "' + messageHeader.url + '"');
 
             if(messageHeader.method != 'GET' && messageHeader.method !== 'POST' && messageHeader.method !== 'PUT' && messageHeader.method !== 'PATCH' && messageHeader.method !== 'DELETE')
-                throw new DedaloException('Invalid method', 400);
+                throw new DedaloServerException('Invalid method', 400);
 
             // Richiamo la funzione
             const result = await this.call(messageHeader.method, url, body, {}, wsData.session);
@@ -1139,13 +1152,13 @@ export default class DedaloServer<T> {
             wsData.ws.send(Buffer.concat([ headerBuffer, this.websocketBoundary, result.content ]));
         } catch (exception: any) {
             if(exception instanceof Error) 
-                exception = new DedaloException(exception.message, 500);
+                exception = new DedaloServerException(exception.message, 500);
             else if(typeof exception === 'string')
-                exception = new DedaloException(exception, 500);
-            else if(!(exception instanceof DedaloException))
+                exception = new DedaloServerException(exception, 500);
+            else if(!(exception instanceof DedaloServerException))
                 exception = GenericException;
 
-            if(exception instanceof DedaloException) {
+            if(exception instanceof DedaloServerException) {
                 // Stampo l'errore sul websocket
                 const content = await this.serialize(this.formatError(exception), this.responseType);
 
@@ -1167,7 +1180,7 @@ export default class DedaloServer<T> {
      * Formatta l'eccezione
      * @param exception L'eccezione da formattare
      */
-    protected formatError(exception: DedaloException) {
+    protected formatError(exception: DedaloServerException) {
         return {
             message: exception.getMessage(),
             field: exception.getField()
@@ -1253,17 +1266,11 @@ export default class DedaloServer<T> {
             }
 
             // Per ogni funzione presente nel controller
-            Object.getOwnPropertyNames(fnData.controller.prototype).filter(
-                (name) => {
-                    return name !== 'constructor' &&
-                            typeof (<any> fnData.controller.prototype)[name] === "function" && 
-                            !(<any> fnData.controller.prototype)[name].isStatic;
-                }
-            ).forEach(
-                (fnName) => {
+            this.controllerFns[fnData.controllerName].forEach(
+                (fn) => {
                     // Inserisco una "funzione proxy" per richiamare la funzione presente con lo stesso this
-                    tmpThis[fnName] = (...args: any) => {
-                        return (<any> fnData.controller.prototype)[fnName].apply(tmpThis, args);
+                    tmpThis[fn.name] = (...args: any) => {
+                        return fn.instance.apply(tmpThis, args);
                     }
                 }
             );
@@ -1328,7 +1335,7 @@ export default class DedaloServer<T> {
                 };
             } catch (exception: any) {
                 // Se è un'eccezione delle API
-                if(exception instanceof DedaloException) {
+                if(exception instanceof DedaloServerException) {
                     // Stampo l'errore nella richiesta HTTP
                     const content = await this.serialize(this.formatError(exception), this.responseType);
 
@@ -1342,13 +1349,13 @@ export default class DedaloServer<T> {
             }
         } catch (exception: any) {
             if(exception instanceof Error) 
-                exception = new DedaloException(exception.message, 500);
+                exception = new DedaloServerException(exception.message, 500);
             else if(typeof exception === 'string')
-                exception = new DedaloException(exception, 500);
-            else if(!(exception instanceof DedaloException))
+                exception = new DedaloServerException(exception, 500);
+            else if(!(exception instanceof DedaloServerException))
                 exception = GenericException;
 
-            if(exception instanceof DedaloException) {
+            if(exception instanceof DedaloServerException) {
                 // Stampo l'errore nella richiesta HTTP
                 const content = await this.serialize(this.formatError(exception), this.responseType);
 
@@ -1527,6 +1534,8 @@ export default class DedaloServer<T> {
         return args;
     }
 
+
+
     /**
      * Trova un endpoint
      * @param url L'url dell'endpoint
@@ -1580,8 +1589,6 @@ export default class DedaloServer<T> {
                         return endpoint;
                 }
     }
-
-    
 
     /**
      * Ottiene un'array di websocket con i relativi dati collegati

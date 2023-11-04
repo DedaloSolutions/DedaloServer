@@ -1,6 +1,6 @@
 import DedaloServer from './classes/DedaloServer';
 import Controller from './classes/Controller';
-import DedaloException from './classes/DedaloException';
+import DedaloServerException from './classes/DedaloServerException';
 
 import Argument from './interfaces/Argument';
 import ClientOptions from './interfaces/ClientOptions';
@@ -35,24 +35,16 @@ import AuthCheck from './decorators/Auth/AuthCheck';
 import NoAuthCheck from './decorators/Auth/NoAuthCheck';
 
 import Metadata from './decorators/Metadata/Metadata';
+import Silent from './decorators/Miscellaneous/Silent';
 
 
 
 export {
-	DedaloServer, Controller, DedaloException
-};
-export {
-	Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, MiscellaneousData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage
-};
-export { Url };
-export {
-	Get, Post, Put, Patch, Delete
-};
-export {
-	FromParams, FromQuery, FromBody, FromLocal
-};
-export {IgnoreMissingParams};
-export {
+	DedaloServer, Controller, DedaloServerException,
+	Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, MiscellaneousData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage,
+	Url,
+	Get, Post, Put, Patch, Delete,
+	FromParams, FromQuery, FromBody, FromLocal,
+	IgnoreMissingParams, Silent, Metadata,
 	AuthCheck, NoAuthCheck
 };
-export { Metadata };

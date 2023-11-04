@@ -1,3 +1,4 @@
 export default interface MiscellaneousData {
-    ignoreMissingParameters?: boolean
+    ignoreMissingParameters?: boolean,
+    silent?: boolean
 }

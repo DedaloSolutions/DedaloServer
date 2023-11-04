@@ -1,5 +1,4 @@
 import DedaloApi from './DedaloServer';
-import DedaloException from './DedaloException';
 
 // Classe per distinguere i Controller
 export default class Controller<T> {

@@ -4,7 +4,7 @@ import {
     Get, Post, Put, Patch, Delete,
     FromParams, FromQuery, FromBody,
     File,
-    DedaloException,
+    DedaloServerException,
     AuthCheck
 } from "../../../src";
 
@@ -46,15 +46,15 @@ export class ExampleController extends Controller<Session> {
      */
     @Get('/teapot')
     public teapot() {
-        throw new DedaloException('Oh no, I\'m a teapot!', 418);
+        throw new DedaloServerException('Oh no, I\'m a teapot!', 418);
     }
 
     /**
      * A endpoint with a more specifi error
      */
     @Get('/name')
-    public name() {
-        throw new DedaloException({ message: 'I don\'t like your name', field: 'name' }, 200);
+    public echoName() {
+        throw new DedaloServerException({ message: 'I don\'t like your name', field: 'name' }, 200);
     }
 
     

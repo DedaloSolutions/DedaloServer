@@ -4,6 +4,7 @@ import MiscellaneousData from "./MiscellaneousData"
 // Interfaccia per rappresentare una funzione che è anche un endpoint
 export default interface EndpointData<T> extends FunctionData<T> {
     url: string,
+    controllerName: string,
     metadata: {
         miscellaneaous?: MiscellaneousData,
         endpoint?: Array<{

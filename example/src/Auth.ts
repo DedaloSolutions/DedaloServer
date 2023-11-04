@@ -4,7 +4,7 @@ import {
     Get, Post, Put, Patch, Delete,
     FromParams, FromQuery, FromBody,
     File,
-    DedaloException
+    DedaloServerException
 } from "../../src";
 
 export default class Auth extends Controller<Session> {
@@ -28,7 +28,7 @@ export default class Auth extends Controller<Session> {
      * An authorization function that don't allows access with custom message
      */
     public alsoExplainWhy() {
-        throw new DedaloException('I still don\'t like your name', 400);
+        throw new DedaloServerException('I still don\'t like your name', 400);
     }
 
 }

@@ -1,5 +1,5 @@
 // Classe per rappresentare gli errori durante una richiesta
-export default class DedaloException {
+export default class DedaloServerException {
     protected message: string;
     protected responseCode: number;
     protected field?: string;
