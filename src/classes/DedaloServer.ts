@@ -1179,7 +1179,7 @@ export default class DedaloServer<T> {
      * Formatta l'eccezione
      * @param exception L'eccezione da formattare
      */
-    protected formatError(exception: DedaloServerException) {
+    protected formatError(exception: DedaloServerException): any {
         return {
             message: exception.getMessage(),
             field: exception.getField()
