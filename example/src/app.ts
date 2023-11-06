@@ -11,7 +11,7 @@ export default new DedaloServer({
     controllers: [ ExampleController ],
     http: {
         enabled: true,
-        port: 81
+        port: 80
     },
     websocket: {
         enabled: true,
@@ -21,6 +21,7 @@ export default new DedaloServer({
         controller: Middleware,
         defaultMiddlewares: ['ofCourse'] // The function to always call before any endpoint
     },
+    cors: true,
     session: Session,
     log: true
 });

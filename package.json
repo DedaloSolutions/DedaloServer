@@ -1,6 +1,6 @@
 {
   "name": "@dedalosolutions/server",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "A simple base for build a RestApi using HTTP, HTTPS and Websocket protocols written in typescript",
   "main": "dist/cjs/index.js",
   "scripts": {

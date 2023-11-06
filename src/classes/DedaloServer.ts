@@ -94,8 +94,7 @@ export default class DedaloServer<T> {
     protected formatters: { [mimeType: string]: Formatter } = {
         'application/json': {
             fromBuffer: (value) => {
-                const sas = value.toString();
-                return JSON.parse(sas)
+                return JSON.parse(value.toString())
             },
             toBuffer: (value: any) => {
                 return Buffer.from(JSON.stringify(value));
@@ -333,11 +332,8 @@ export default class DedaloServer<T> {
     
 
     /**
-     * Costruttore della classe RestApi
-     * @param baseUrl L'url di base delle API
-     * @param allowCors Le opzioni per il CORS
-     * @param authOpt Le opzioni di default per l'autenticazione
-     * @param arrController I controller da inserire nelle RestApi
+     * Costruttore della classe DedaloServer
+     * @param options La configurazione delle api
      */
     constructor(options: Options<T>) {
         // Salvo il nome
@@ -627,7 +623,7 @@ export default class DedaloServer<T> {
     /**
      * Avvia tutti i server richiesti nella configurazione
      */
-    start() {
+    public start() {
         // Inizializzo i server necessari
         // HTTP
         let httpServer: http.Server | undefined = undefined;
@@ -979,12 +975,10 @@ export default class DedaloServer<T> {
                     const allowedMethods = [ 'OPTIONS' ];
 
                     for(const method in this.urlMap)
-                        if(this.findEndpoint(request.url, method as any) != undefined) {
+                        if(this.findEndpoint(request.url, method as any) != undefined)
                             allowedMethods.push(method);
-                            break;
-                        }
                         
-                    response.setHeader('Access-Control-Allow-Method', allowedMethods.join(', '));
+                    response.setHeader('Access-Control-Allow-Methods', allowedMethods.join(', '));
 
                     // Se ci sono degli headers che vengono richiesti
                     if(request.headers['access-control-request-headers'] != undefined) {
@@ -1072,7 +1066,8 @@ export default class DedaloServer<T> {
                 const result = await this.call(request.method, request.url, body, request.headers);
                 
                 // Mando la risposta al client
-                response.writeHead(result.status, undefined, { 'Content-Type': result.contentType });
+                response.statusCode = result.status;
+                response.setHeader('Content-Type', result.contentType);
                 response.end(result.content);
 
                 // Esco dalla funzione in quanto la richiesta è stata completata
@@ -1198,10 +1193,8 @@ export default class DedaloServer<T> {
      * @param method Il metodo della chiamata API
      * @param url L'url della chiamata API
      * @param body Il body passato alla chiamata API
+     * @param headers Gli headers nella richiesta
      * @param session L'oggetto da passare in this.session
-     * @param id L'id del websocket
-     * @param getCookie La funzione da utilizzare per ottenere l'oggetto dei cookie. Disponibile solo per le richieste HTTP.
-     * @param setCookie La funzione da utilizzare per impostare un cookie. Disponibile solo per le richieste HTTP.
      * @returns Un oggetto formattato con le funzioni formatResult e formatError
      */
     protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH',
