@@ -1,3 +1,4 @@
+import ConcatMiddleware from "../classes/ConcatMiddleware"
 import FunctionData from "./FunctionData"
 import MiscellaneousData from "./MiscellaneousData"
 
@@ -11,10 +12,7 @@ export default interface EndpointData<T> extends FunctionData<T> {
             method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
             url: string
         }>,
-        check?: {
-            functions: Array<string>,
-            mustHaveConfirmFromAll: boolean
-        },
+        middlewares?: string | ConcatMiddleware | null,
         metadata?: any
     }
 }

@@ -5,6 +5,7 @@ import DedaloServer from "../../src/classes/DedaloServer";
 import Session from './Session';
 import Middleware from "./Middleware";
 import { ExampleController } from "./controllers/ExampleController";
+import { and, or } from '../../src';
 
 export default new DedaloServer({
     name: 'Demo',
@@ -19,7 +20,7 @@ export default new DedaloServer({
     },
     middleware: {
         controller: Middleware,
-        defaultMiddlewares: ['ofCourse'] // The function to always call before any endpoint
+        defaultMiddlewares: and('ofCourse', or('ofCourse', 'youCannotPass')) // The function to always call before any endpoint
     },
     cors: true,
     session: Session,

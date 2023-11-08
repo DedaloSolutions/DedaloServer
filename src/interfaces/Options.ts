@@ -1,5 +1,6 @@
 import ClientOptions from '../interfaces/ClientOptions';
 import Controller from "../classes/Controller"
+import ConcatMiddleware from '../classes/ConcatMiddleware';
 
 export default interface Options<T> {
     url?: string,
@@ -9,7 +10,7 @@ export default interface Options<T> {
     maxPostLength?: number, 
     middleware?: {
         controller: typeof Controller<T>,
-        defaultMiddlewares?: string[],
+        defaultMiddlewares?: string | ConcatMiddleware,
         confirmFromAll?: boolean
     },
     http?: ({ enabled: false } | { enabled: true, port?: number }) | boolean,

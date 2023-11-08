@@ -2,6 +2,10 @@ import DedaloServer from './classes/DedaloServer';
 import Controller from './classes/Controller';
 import DedaloServerException from './classes/DedaloServerException';
 
+import ConcatMiddleware from './classes/ConcatMiddleware';
+import and from './functions/and';
+import or from './functions/or';
+
 import Argument from './interfaces/Argument';
 import ClientOptions from './interfaces/ClientOptions';
 import ClusterMessage from './interfaces/ClusterMessage';
@@ -41,10 +45,11 @@ import Silent from './decorators/Miscellaneous/Silent';
 
 export {
 	DedaloServer, Controller, DedaloServerException,
+	ConcatMiddleware, and, or,
 	Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, MiscellaneousData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage,
 	Url,
 	Get, Post, Put, Patch, Delete,
 	FromParams, FromQuery, FromBody, FromLocal,
 	IgnoreMissingParams, Silent, Metadata,
-	Middlewares as AuthCheck, NoMiddlewares as NoAuthCheck
+	Middlewares, NoMiddlewares
 };

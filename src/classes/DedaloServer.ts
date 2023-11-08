@@ -33,6 +33,7 @@ import miscellaneousSymbol from '../decorators/Miscellaneous/Symbol';
 import Formatter from '../interfaces/Formatter';
 import WebsocketHandshakeMessage from '../interfaces/WebsocketHandshakeMessage';
 
+import ConcatMiddleware from './ConcatMiddleware';
 
 
 // Eccezioni
@@ -65,8 +66,8 @@ export default class DedaloServer<T> {
     }
 
     // Opzioni di autorizzazione
-    protected authFns: { [key: string]: FunctionData<T> } = {}; // Funzioni di autorizzazione
-    protected authOpt: { defaultFnNames: string[], mustHaveConfirmFromAll: boolean }; // Opzioni di autorizzazione
+    protected middlewareFns: { [key: string]: FunctionData<T> } = {}; // Funzioni di autorizzazione
+    protected defaultMiddlewares: string | ConcatMiddleware | null; // Opzioni di autorizzazione
 
     // Opzioni Server
     protected http: { enabled: false } | { enabled: true, port?: number };
@@ -361,12 +362,9 @@ export default class DedaloServer<T> {
         this.controllerFns = {};
 
         // Opzioni di autorizzazione
-        this.authFns = {};
-        this.authOpt = {
-            defaultFnNames: (options.middleware?.defaultMiddlewares == undefined) ? [] : options.middleware.defaultMiddlewares,
-            mustHaveConfirmFromAll: (options.middleware?.confirmFromAll == undefined) ? true : options.middleware.confirmFromAll
-        };
-        
+        this.middlewareFns = {};
+        this.defaultMiddlewares = (options.middleware?.defaultMiddlewares == undefined) ? null : options.middleware.defaultMiddlewares
+
         // Opzioni server
         this.http = (typeof options.http === 'boolean' || typeof options.http === 'undefined') ? { enabled: (options.http == undefined) ? false : options.http } : options.http;
         this.https = (options.https === false || options.https == undefined) ? { enabled: false } : options.https;
@@ -469,11 +467,24 @@ export default class DedaloServer<T> {
                 const args: Argument[] = this.getArgsFromFunction(options.middleware.controller, fn);
 
                 // Inserisco la funzione all'interno dell'oggetto
-                this.authFns[fnName] = {
+                this.middlewareFns[fnName] = {
                     function: fn,
                     arguments: args,
                     needAtLeastOneArgument: args.some((arg) => !arg.hasDefaultValue)
                 };
+            }
+
+            // Se sono specificati middleware di default, li valido
+            if(this.defaultMiddlewares != undefined) {
+                // Estraggo tutti i nomi delle funzioni d'autorizzazione esistenti
+                const allMiddlewares = Object.keys(this.middlewareFns);
+                const endpointMiddlewares: Array<string> = (typeof this.defaultMiddlewares === 'string' ? [ this.defaultMiddlewares ] : this.defaultMiddlewares.functions);
+    
+                // Per ogni funzione d'autorizzazione indicata per l'endpoint corrente
+                for(const middlewareName of endpointMiddlewares)
+                    // Controllo che sia presente tra le funzioni di autorizzazione
+                    if(!allMiddlewares.includes(middlewareName))
+                        throw new Error('Middleware function ' + middlewareName + ' not found');
             }
         }
         
@@ -522,22 +533,23 @@ export default class DedaloServer<T> {
                         needAtLeastOneArgument: args.some((arg) => !arg.hasDefaultValue),
                         metadata: {
                             endpoint: Reflect.getMetadata(endpointSymbol, controller.prototype, fnName),
-                            check: Reflect.getMetadata(authSymbol, controller.prototype, fnName),
+                            middlewares: Reflect.getMetadata(authSymbol, controller.prototype, fnName),
                             metadata: Reflect.getMetadata(metadataSymbol, controller.prototype, fnName),
                             miscellaneaous: Reflect.getMetadata(miscellaneousSymbol, controller.prototype, fnName)
                         }
                     }
 
                     // Controllo se i nomi delle funzioni d'autorizzazione sono presenti
-                    if(fnData.metadata.check != undefined && fnData.metadata.check.functions.length > 0) {
+                    if(fnData.metadata.middlewares != undefined) {
                         // Estraggo tutti i nomi delle funzioni d'autorizzazione esistenti
-                        let authFnNames: Array<string> = Object.keys(this.authFns);
+                        const allMiddlewares = Object.keys(this.middlewareFns);
+                        const endpointMiddlewares: Array<string> = (typeof fnData.metadata.middlewares === 'string' ? [ fnData.metadata.middlewares ] : fnData.metadata.middlewares.functions);
 
                         // Per ogni funzione d'autorizzazione indicata per l'endpoint corrente
-                        for(const fnName of fnData.metadata.check.functions)
+                        for(const middlewareName of endpointMiddlewares)
                             // Controllo che sia presente tra le funzioni di autorizzazione
-                            if(!authFnNames.includes(fnName))
-                                throw new Error('Auth function ' + fnName + ' not found');
+                            if(!allMiddlewares.includes(middlewareName))
+                                throw new Error('Middleware function ' + middlewareName + ' not found');
                     }
     
                     // Se ha degli endpoint definito
@@ -1274,43 +1286,27 @@ export default class DedaloServer<T> {
 
             try {
                 // Controllo se la funzione attuale contiene funzioni di autorizzazione
-                if(fnData.metadata.check != undefined || this.authOpt.defaultFnNames.length > 0) {
-                    // Estrapolo le funzioni da richiamare e "mustHaveConfirmFromAll"
-                    let fnNames: string[] = fnData.metadata.check != undefined ? fnData.metadata.check.functions : this.authOpt.defaultFnNames;
-                    let mustHaveConfirmFromAll: boolean = fnData.metadata.check != undefined ? fnData.metadata.check.mustHaveConfirmFromAll : this.authOpt.mustHaveConfirmFromAll;
+                if(fnData.metadata.middlewares != undefined || this.defaultMiddlewares !== null) {
+                    // Estrapolo le funzioni da richiamare
+                    const middlewares = fnData.metadata.middlewares != undefined ? fnData.metadata.middlewares : this.defaultMiddlewares;
                     
                     // Dichiaro il flag per l'autenticazione
-                    let authenticated: boolean = fnNames.length > 0 ? false : true;
+                    let authenticated: boolean = (middlewares === null) ? true : false;
 
-                    // Per ogni funzione di autorizzazione
-                    for(let i=0; i<fnNames.length; i++) {
-                        const fn = this.authFns[fnNames[i]];
-                        const args = this.getArgsFromBody(fn, params, query, body);
-                        const result: boolean = await fn.function.apply(tmpThis, args);
+                    // Se sono presenti delle funzioni middleware
+                    if(middlewares !== null) {
+                        const callMiddleware = async (name: string): Promise<boolean> => {
+                            const fn = this.middlewareFns[name];
+                            const args = this.getArgsFromBody(fn, params, query, body);
+                            const result: boolean = await fn.function.apply(tmpThis, args);
 
-                        // Se basta una funzione che sia valida, e la funzione corrente è valida
-                        if(!mustHaveConfirmFromAll && result) {
-                            // Autenticato
-                            authenticated = true;
-                            break;
+                            return result;
                         }
-                        
-                        // Se servono tutte le funzioni valide
-                        if(mustHaveConfirmFromAll) {
-                            // Se la funzione corrente non è valida
-                            if(!result) {
-                                // Non autenticato
-                                authenticated = false;
-                                break;
-                            }
-                            
-                            // Se la funzione corrente è l'ultima
-                            if(fnNames.length - 1 === i) {
-                                // Autenticato
-                                authenticated = true;
-                                break;
-                            }
-                        }
+
+                        if(typeof middlewares === 'string')
+                            authenticated = await callMiddleware(middlewares);
+                        else
+                            authenticated = await middlewares.evaluate(callMiddleware);
                     }
                     
                     // Controllo se l'autenticazione è fallita

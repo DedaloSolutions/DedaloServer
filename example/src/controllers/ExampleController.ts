@@ -5,7 +5,7 @@ import {
     FromParams, FromQuery, FromBody,
     File,
     DedaloServerException,
-    AuthCheck
+    Middlewares
 } from "../../../src";
 
 
@@ -104,7 +104,7 @@ export class ExampleController extends Controller<Session> {
     /**
      * A endpoint that overwrite the auth functions specified in the api creation
      */
-    @AuthCheck(['youCannotPass'])
+    @Middlewares('youCannotPass')
     @Get('/secret')
     public secret() {
         return 'Shh, you can\'t read this!';
