@@ -1,8 +1,8 @@
 import 'reflect-metadata';
-import checkSymbol from './Symbol';
+import middlewareSymbol from './Symbol';
 
 export default (fns: Array<string>, mustHaveConfirmFromAll: boolean = true) => {
-    return Reflect.metadata(checkSymbol, {
+    return Reflect.metadata(middlewareSymbol, {
         functions: fns,
         mustHaveConfirmFromAll: mustHaveConfirmFromAll
     });

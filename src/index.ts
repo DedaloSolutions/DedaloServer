@@ -31,8 +31,8 @@ import FromLocal from './decorators/Parameters/FromLocal';
 
 import IgnoreMissingParams from './decorators/Miscellaneous/IgnoreMissingParams';
 
-import AuthCheck from './decorators/Auth/AuthCheck';
-import NoAuthCheck from './decorators/Auth/NoAuthCheck';
+import Middlewares from './decorators/Middleware/Middlewares';
+import NoMiddlewares from './decorators/Middleware/NoMiddlewares';
 
 import Metadata from './decorators/Metadata/Metadata';
 import Silent from './decorators/Miscellaneous/Silent';
@@ -46,5 +46,5 @@ export {
 	Get, Post, Put, Patch, Delete,
 	FromParams, FromQuery, FromBody, FromLocal,
 	IgnoreMissingParams, Silent, Metadata,
-	AuthCheck, NoAuthCheck
+	Middlewares as AuthCheck, NoMiddlewares as NoAuthCheck
 };

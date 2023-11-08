@@ -25,7 +25,7 @@ import WebsocketMessage from '../interfaces/WebsocketMessage';
 
 import controllerSymbol from '../decorators/Url/Symbol';
 import endpointSymbol from '../decorators/Endpoint/Symbol';
-import authSymbol from '../decorators/Auth/Symbol';
+import authSymbol from '../decorators/Middleware/Symbol';
 import parametersSymbol from '../decorators/Parameters/Symbol';
 import metadataSymbol from '../decorators/Parameters/Symbol';
 import miscellaneousSymbol from '../decorators/Miscellaneous/Symbol';
