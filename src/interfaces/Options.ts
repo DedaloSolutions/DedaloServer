@@ -10,7 +10,7 @@ export default interface Options<T> {
     maxPostLength?: number, 
     middleware?: {
         controller: typeof Controller<T>,
-        defaultMiddlewares?: string | ConcatMiddleware,
+        defaultMiddlewares?: string | string[] | ConcatMiddleware,
         confirmFromAll?: boolean
     },
     http?: ({ enabled: false } | { enabled: true, port?: number }) | boolean,

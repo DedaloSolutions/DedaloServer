@@ -34,6 +34,7 @@ import Formatter from '../interfaces/Formatter';
 import WebsocketHandshakeMessage from '../interfaces/WebsocketHandshakeMessage';
 
 import ConcatMiddleware from './ConcatMiddleware';
+import and from '../functions/and';
 
 
 // Eccezioni
@@ -363,7 +364,7 @@ export default class DedaloServer<T> {
 
         // Opzioni di autorizzazione
         this.middlewareFns = {};
-        this.defaultMiddlewares = (options.middleware?.defaultMiddlewares == undefined) ? null : options.middleware.defaultMiddlewares
+        this.defaultMiddlewares = (options.middleware?.defaultMiddlewares == undefined) ? null : (Array.isArray(options.middleware.defaultMiddlewares) ? and(...options.middleware.defaultMiddlewares) : options.middleware.defaultMiddlewares)
 
         // Opzioni server
         this.http = (typeof options.http === 'boolean' || typeof options.http === 'undefined') ? { enabled: (options.http == undefined) ? false : options.http } : options.http;
@@ -1275,20 +1276,18 @@ export default class DedaloServer<T> {
             }
 
             // Per ogni funzione presente nel controller
-            this.controllerFns[fnData.controllerName].forEach(
-                (fn) => {
-                    // Inserisco una "funzione proxy" per richiamare la funzione presente con lo stesso this
-                    tmpThis[fn.name] = (...args: any) => {
-                        return fn.instance.apply(tmpThis, args);
-                    }
+            for(const fn of this.controllerFns[fnData.controllerName])
+                // Inserisco una "funzione proxy" per richiamare la funzione presente con lo stesso this
+                tmpThis[fn.name] = (...args: any) => {
+                    return fn.instance.apply(tmpThis, args);
                 }
-            );
-
+            
+            
             try {
                 // Controllo se la funzione attuale contiene funzioni di autorizzazione
-                if(fnData.metadata.middlewares != undefined || this.defaultMiddlewares !== null) {
+                if(fnData.metadata.middlewares !== null || this.defaultMiddlewares !== null) {
                     // Estrapolo le funzioni da richiamare
-                    const middlewares = fnData.metadata.middlewares != undefined ? fnData.metadata.middlewares : this.defaultMiddlewares;
+                    const middlewares = fnData.metadata.middlewares !== undefined ? fnData.metadata.middlewares : this.defaultMiddlewares;
                     
                     // Dichiaro il flag per l'autenticazione
                     let authenticated: boolean = (middlewares === null) ? true : false;
