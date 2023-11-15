@@ -14,10 +14,6 @@ export default new DedaloServer({
         enabled: true,
         port: 80
     },
-    websocket: {
-        enabled: true,
-        onHttp: true
-    },
     middleware: {
         controller: Middleware,
         defaultMiddlewares: and('ofCourse', or('ofCourse', 'youCannotPass')) // The function to always call before any endpoint

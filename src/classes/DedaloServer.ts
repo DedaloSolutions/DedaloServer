@@ -35,6 +35,8 @@ import WebsocketHandshakeMessage from '../interfaces/WebsocketHandshakeMessage';
 
 import ConcatMiddleware from './ConcatMiddleware';
 import and from '../functions/and';
+import WebsocketRequestMessage from '../interfaces/WebsocketRequestMessage';
+import WebsocketPingMessage from '../interfaces/WebsocketPingMessage';
 
 
 // Eccezioni
@@ -933,43 +935,6 @@ export default class DedaloServer<T> {
             if(request.method == undefined || request.url == undefined)
                 throw MethodOrUrlUndefinedException;
 
-            // Ottengo il body della richiesta
-            let rawBody: Buffer = await new Promise<Buffer>(
-                (resolve) => {
-                    // Dichiaro l'array per il body e il conteggio dei byte
-                    let body: any[] = [];
-                    let length: number = 0;
-
-                    // Quando ricevo dei dati, li aggiungo al body
-                    request.on('data',
-                        (data: Uint8Array) => {
-                            // Aggiungo il chunk all'array di dati
-                            body.push(data);
-
-                            // Aggiorno la lunghezza dei dati in arrivo
-                            length += data.length;
-
-                            // Troppi dati per una POST, termino la connessione
-                            if (length > this.maxPostLength) {
-                                // Termino forzatamente la richiesta
-                                request.socket.destroy();
-                            }
-                        }
-                    );
-
-                    // Al termine della richiesta
-                    request.on('end',
-                        () => {
-                            // Concateno tutti i dati arrivati in un body
-                            resolve(Buffer.concat(body));
-                        }
-                    );
-                }
-            )
-
-            // Ottengo il testo del body della richiesta e lo deserializzo
-            const body: { [key: string]: any } = await this.deserialize(rawBody, request.headers['content-type']);
-
             // Se il CORS è abilitato
             if(this.cors.enabled) {
                 // Se sono specificati dei domini permessi nelle opzioni, controllo che l'origin sia tra questi
@@ -1028,7 +993,6 @@ export default class DedaloServer<T> {
                 return;
             }
 
-
             // Se il metodo è uno gestito dagli endpoint
             if(request.method === 'GET' || request.method === 'POST' || request.method === 'PUT' || request.method === 'PATCH' || request.method === 'DELETE') {
                 const endpoint = this.findEndpoint(request.url, request.method);
@@ -1074,9 +1038,51 @@ export default class DedaloServer<T> {
                 }
 
 
+                
+                // Ottengo il body della richiesta
+                const bufferBody: Buffer = await new Promise<Buffer>(
+                    (resolve) => {
+                        // Dichiaro l'array per il body e il conteggio dei byte
+                        let body: any[] = [];
+                        let length: number = 0;
+
+                        // Quando ricevo dei dati, li aggiungo al body
+                        request.on('data',
+                            (data: Uint8Array) => {
+                                // Aggiungo il chunk all'array di dati
+                                body.push(data);
+
+                                // Aggiorno la lunghezza dei dati in arrivo
+                                length += data.length;
+
+                                // Troppi dati per una POST, termino la connessione
+                                if (length > this.maxPostLength) {
+                                    // Termino forzatamente la richiesta
+                                    request.socket.destroy();
+                                }
+                            }
+                        );
+
+                        // Al termine della richiesta
+                        request.on('end',
+                            () => {
+                                // Concateno tutti i dati arrivati in un body
+                                resolve(Buffer.concat(body));
+                            }
+                        );
+                    }
+                );
+
+                // Ottengo i dati dalla query string nell'url
+                const splittedUrl: string[] = request.url.split('?');
+                let query: { [key: string]: any } = {};
+
+                // Se ci sono dei dati nella query
+                if(splittedUrl && splittedUrl.length > 1)
+                    query = await this.deserialize(Buffer.from(splittedUrl[1]), 'application/x-www-form-urlencoded');
 
                 // Richiamo l'endpoint 
-                const result = await this.call(request.method, request.url, body, request.headers);
+                const result = await this.call(request.method, splittedUrl[0], query, bufferBody, request.headers);
                 
                 // Mando la risposta al client
                 response.statusCode = result.status;
@@ -1113,7 +1119,7 @@ export default class DedaloServer<T> {
      * @param data I dati della richiesta
      */
     protected async handleWS(wsData: WebsocketData<T>, data: Buffer | ArrayBuffer | Buffer[]): Promise<void> {
-        let messageHeader: WebsocketMessage | undefined = undefined;
+        let messageHeader: WebsocketRequestMessage | WebsocketPingMessage | undefined = undefined;
 
         try {
             // Ottengo il buffer in arrivo
@@ -1134,34 +1140,51 @@ export default class DedaloServer<T> {
             
             // Ottengo il contenuto
             const bufferBody = buffer.slice(endMessageHeader + this.websocketBoundary.length);
-
-            // Deserializzo il contenuto
-            const body: { [key: string]: any } = await this.deserialize(bufferBody);
             
-            // Normalizzo l'url
-            let url = messageHeader.url.split('?')[0];
-            url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
-            url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
-            url = (url === '/') ? '' : url;
-            
-            // Cerco l'endpoint
-            const endpoint = this.findEndpoint(messageHeader.url, messageHeader.method);
+            switch(messageHeader.type) {
+                case 'asHttp': {
+                    // Normalizzo l'url
+                    let url = messageHeader.url.split('?')[0];
+                    url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
+                    url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
+                    url = (url === '/') ? '' : url;
+                    
+                    // Cerco l'endpoint
+                    const endpoint = this.findEndpoint(messageHeader.url, messageHeader.method);
 
-            // Loggo la richiesta
-            if(this.log && (endpoint == undefined || endpoint.metadata.miscellaneaous?.silent !== true))
-                console.log('[' + process.pid + '] Websocket request ' + messageHeader.method + ' to "' + messageHeader.url + '"');
+                    // Loggo la richiesta
+                    if(this.log && (endpoint == undefined || endpoint.metadata.miscellaneaous?.silent !== true))
+                        console.log('[' + process.pid + '] Websocket request ' + messageHeader.method + ' to "' + messageHeader.url + '"');
 
-            if(messageHeader.method != 'GET' && messageHeader.method !== 'POST' && messageHeader.method !== 'PUT' && messageHeader.method !== 'PATCH' && messageHeader.method !== 'DELETE')
-                throw new DedaloServerException('Invalid method', 400);
+                    if(messageHeader.method != 'GET' && messageHeader.method !== 'POST' && messageHeader.method !== 'PUT' && messageHeader.method !== 'PATCH' && messageHeader.method !== 'DELETE')
+                        throw new DedaloServerException('Invalid method', 400);
 
-            // Richiamo la funzione
-            const result = await this.call(messageHeader.method, url, body, {}, wsData.session);
+                    // Ottengo i dati dalla query string nell'url
+                    const splittedUrl: string[] = url.split('?');
+                    let query: { [key: string]: any } = {};
 
-            // Inizializzo il messaggio
-            const headerBuffer = await this.serialize({ id: messageHeader.id, contentType: result.contentType, status: result.status }, this.websocketContentType);
+                    // Se ci sono dei dati nella query
+                    if(splittedUrl && splittedUrl.length > 1)
+                        query = await this.deserialize(Buffer.from(splittedUrl[1]), 'application/x-www-form-urlencoded');
 
-            // Mando i buffer concatenati al websocket
-            wsData.ws.send(Buffer.concat([ headerBuffer, this.websocketBoundary, result.content ]));
+                    // Richiamo la funzione
+                    const result = await this.call(messageHeader.method, splittedUrl[0], query, bufferBody, messageHeader.headers, wsData.session);
+
+                    // Inizializzo il messaggio
+                    const headerBuffer = await this.serialize({ id: messageHeader.id, contentType: result.contentType, status: result.status }, this.websocketContentType);
+
+                    // Mando i buffer concatenati al websocket
+                    wsData.ws.send(Buffer.concat([ headerBuffer, this.websocketBoundary, result.content ]));
+
+                    break;
+                }
+
+                case 'ping': {
+                    // Mando i buffer concatenati al websocket
+                    wsData.ws.send(Buffer.concat([ (await this.serialize({ id: messageHeader.id, status: 200 }, this.websocketContentType)), this.websocketBoundary ]));
+                    break;
+                }
+            }
         } catch (exception: any) {
             if(exception instanceof Error) 
                 exception = new DedaloServerException(exception.message, 500);
@@ -1212,7 +1235,8 @@ export default class DedaloServer<T> {
      */
     protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH',
                          url: string,
-                         body: { [key: string]: any } = {},
+                         query: { [key: string]: string | string[] } = {},
+                         body: Buffer,
                          headers: { [key: string]: string | string[] | undefined } = {},
                          session?: T): Promise<{ status: number, contentType: string, content: Buffer }> {
         
@@ -1224,18 +1248,7 @@ export default class DedaloServer<T> {
             if(fnData == undefined)
                 throw UrlNotFoundException;
 
-            // Divido l'url
-            const splittedUrl: string[] = url.split('?');
-
-            // Estrapolo i paramentri nella query string
-            let query: { [key: string]: any } = {};
-
-            // Se ci sono dei dati nella query
-            if(splittedUrl && splittedUrl.length > 1)
-                query = await this.deserialize(Buffer.from(splittedUrl[1]), 'application/x-www-form-urlencoded');
-
             // Elimino i parametri dall'url e lo normalizzo
-            url = splittedUrl[0];
             url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
             url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
             url = (url === '/') ? '' : url;
@@ -1266,7 +1279,7 @@ export default class DedaloServer<T> {
                 body,
 
                 method,
-                url: splittedUrl.join('?'),
+                url,
 
                 session: (session == undefined) ? ((this.session == undefined) ? {} : new this.session()) : session,
                 metadata: fnData.metadata.metadata,

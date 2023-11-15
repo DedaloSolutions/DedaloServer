@@ -19,6 +19,7 @@ import MiscellaneousData from './interfaces/MiscellaneousData';
 import WebsocketData from './interfaces/WebsocketData';
 import WebsocketHandshakeMessage from './interfaces/WebsocketHandshakeMessage';
 import WebsocketMessage from './interfaces/WebsocketMessage';
+import WebsocketRequestMessage from './interfaces/WebsocketRequestMessage';
 
 import Url from './decorators/Url/Url';
 
@@ -46,7 +47,7 @@ import Silent from './decorators/Miscellaneous/Silent';
 export {
 	DedaloServer, Controller, DedaloServerException,
 	ConcatMiddleware, and, or,
-	Argument, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, MiscellaneousData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage,
+	Argument, WebsocketRequestMessage, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, MiscellaneousData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage,
 	Url,
 	Get, Post, Put, Patch, Delete,
 	FromParams, FromQuery, FromBody, FromLocal,
