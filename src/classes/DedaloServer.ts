@@ -75,7 +75,7 @@ export default class DedaloServer<T> {
     // Opzioni Server
     protected http: { enabled: false } | { enabled: true, port?: number };
     protected https: { enabled: false } | { enabled: true, port?: number, keyPath: string, certPath: string };
-    protected websocket: { enabled: false } | { enabled: true, onHttp?: boolean | number, onHttps?: boolean, reverseClients?: Array<ClientOptions> };
+    protected websocket: ({ enabled: false } | { enabled: true, onHttp?: boolean | number, onHttps?: boolean }) & { reverseClients?: Array<ClientOptions> };
 
     // Cluster
     protected clusterWorkers: Array<Worker>; // Array di processi figli, se il cluster è attivo
@@ -698,9 +698,9 @@ export default class DedaloServer<T> {
 
 
         // WebSocket
-        if(this.websocket.enabled) {
+        if(this.websocket.enabled || (this.websocket.reverseClients != undefined && this.websocket.reverseClients.length > 0)) {
             // Dichiaro la funzione per inizializzare una nuova connessione websocket
-            const initWebsocket = async (ws: WebSocket, options?: ClientOptions) => {
+            const initWebsocket = async (ws: WebSocket, silent: boolean = false) => {
                 // Genero le informazioni relative al websocket
                 const wsData: WebsocketData<T> = {
                     id: '',
@@ -755,7 +755,7 @@ export default class DedaloServer<T> {
                 this.websocketClients.push(wsData);
     
                 // Loggo la connessione del websocket
-                if(this.log && (options === undefined || (options.silent !== true)))
+                if(this.log && !silent)
                     console.log('[' + process.pid + '] New websocket client with id: ' + wsData.id);
     
                 // Aggiungo l'evento per la ricezione dei messaggi
@@ -773,64 +773,66 @@ export default class DedaloServer<T> {
                 );
             }
     
-            // Se il websocket è abilitato sull'http
-            if(typeof this.websocket.onHttp === 'number' || this.websocket.onHttp === true) {
-                // Dichiaro la porta
-                let port: number | undefined = undefined;
+            if(this.websocket.enabled) {
+                // Se il websocket è abilitato sull'http
+                if(typeof this.websocket.onHttp === 'number' || this.websocket.onHttp === true) {
+                    // Dichiaro la porta
+                    let port: number | undefined = undefined;
 
-                // Se è abilitato ma senza porta
-                if(this.websocket.onHttp === true) {
-                    // Controllo che il server http sia presente
-                    if(this.http.enabled === false || httpServer == undefined)
-                        console.error('Impossible to start the websocket server on the http: HTTP server is disabled');
-                    else
-                        port = (this.http.port == undefined) ? 80 : this.http.port;
-                } else {
-                    // Ottengo tutte le porte utilizzate
-                    const ports: Array<number | null> = [
-                        (this.http.enabled === true) ? ((this.http.port == undefined) ? 80 : this.http.port) : null,
-                        (this.https.enabled === true) ? ((this.https.port == undefined) ? 80 : this.https.port) : null,
-                        //(this.websocket.enabled === true && typeof this.websocket.onHttp === 'number') ? this.websocket.onHttp : null
-                    ];
-                     
-                    // Controllo se la porta è già occupata
-                    if(ports.includes(this.websocket.onHttp))
-                        console.error('Impossible to start the websocket server on the http: Port unavailable');
-                    else
-                        port = this.websocket.onHttp;
+                    // Se è abilitato ma senza porta
+                    if(this.websocket.onHttp === true) {
+                        // Controllo che il server http sia presente
+                        if(this.http.enabled === false || httpServer == undefined)
+                            console.error('Impossible to start the websocket server on the http: HTTP server is disabled');
+                        else
+                            port = (this.http.port == undefined) ? 80 : this.http.port;
+                    } else {
+                        // Ottengo tutte le porte utilizzate
+                        const ports: Array<number | null> = [
+                            (this.http.enabled === true) ? ((this.http.port == undefined) ? 80 : this.http.port) : null,
+                            (this.https.enabled === true) ? ((this.https.port == undefined) ? 80 : this.https.port) : null,
+                            //(this.websocket.enabled === true && typeof this.websocket.onHttp === 'number') ? this.websocket.onHttp : null
+                        ];
+                        
+                        // Controllo se la porta è già occupata
+                        if(ports.includes(this.websocket.onHttp))
+                            console.error('Impossible to start the websocket server on the http: Port unavailable');
+                        else
+                            port = this.websocket.onHttp;
+                    }
+
+                    // Se una porta è specificata
+                    if(port !== undefined) {
+                        // Stampo un messaggio informativo
+                        if(this.log && cluster?.isPrimary) 
+                            console.log('Websocket started on the http server');
+                        
+                        // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
+                        if((!this.clusterOpt.enabled || (this.clusterOpt.enabled && cluster.isWorker))) {
+                            const server = new WebSocketServer((this.websocket.onHttp === true) ? { server: httpServer } : { port });
+                            server.on('connection', initWebsocket);
+                        }
+                    }
                 }
 
-                // Se una porta è specificata
-                if(port !== undefined) {
-                    // Stampo un messaggio informativo
-                    if(this.log && cluster?.isPrimary) 
-                        console.log('Websocket started on the http server');
-                    
-                    // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
-                    if((!this.clusterOpt.enabled || (this.clusterOpt.enabled && cluster.isWorker))) {
-                        const server = new WebSocketServer((this.websocket.onHttp === true) ? { server: httpServer } : { port });
-                        server.on('connection', initWebsocket);
+                // Se il websocket è abilitato sull'https
+                if(this.websocket.onHttps === true) {
+                    if(httpsServer != undefined) {
+                        console.error('Impossible to start the websocket server on the https: HTTPS server is disabled');
+                    } else {
+                        // Stampo un messaggio informativo
+                        if(this.log && cluster.isPrimary) 
+                            console.log('Websocket started on the https server');
+
+                        // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
+                        if((!this.clusterOpt.enabled || (this.clusterOpt.enabled && cluster.isWorker))) {
+                            const server = new WebSocketServer({ server: httpsServer });
+                            server.on('connection', initWebsocket);
+                        }
                     }
                 }
             }
-
-            // Se il websocket è abilitato sull'https
-            if(this.websocket.onHttps === true) {
-                if(httpsServer != undefined) {
-                    console.error('Impossible to start the websocket server on the https: HTTPS server is disabled');
-                } else {
-                    // Stampo un messaggio informativo
-                    if(this.log && cluster.isPrimary) 
-                        console.log('Websocket started on the https server');
-
-                    // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
-                    if((!this.clusterOpt.enabled || (this.clusterOpt.enabled && cluster.isWorker))) {
-                        const server = new WebSocketServer({ server: httpsServer });
-                        server.on('connection', initWebsocket);
-                    }
-                }
-            }
-
+            
             // Se sono presenti dei websocket inversi
             if(this.websocket.reverseClients != undefined) {
                 // Dichiaro la funzione per inizializzare un websocket al contrario
@@ -844,13 +846,13 @@ export default class DedaloServer<T> {
                         const websocket = new WebSocket(address);
                     
                         // Inizializzo il websocket come se fosse un client
-                        initWebsocket(websocket, options);
+                        initWebsocket(websocket, options.silent);
 
                         // Aggiungo l'evento per l'apertura e quindi l'invio dell'handshake
                         websocket.on('open',
                             () => {
-                                if(!this.websocket.enabled)
-                                    return;
+                                // if(!this.websocket.enabled)
+                                //    return;
 
                                 // Costruisco il messaggio
                                 const message: WebsocketHandshakeMessage = {
@@ -892,7 +894,6 @@ export default class DedaloServer<T> {
                 for(const options of this.websocket.reverseClients) 
                     // Inizializzo una connessione websocket
                     initReverseWebsocket(options);
-                
             }
         }
     }
