@@ -1074,6 +1074,9 @@ export default class DedaloServer<T> {
                     }
                 );
 
+                // Deserializzo il body
+                const body = await this.deserialize(bufferBody, request.headers['content-type']);
+
                 // Ottengo i dati dalla query string nell'url
                 const splittedUrl: string[] = request.url.split('?');
                 let query: { [key: string]: any } = {};
@@ -1083,7 +1086,7 @@ export default class DedaloServer<T> {
                     query = await this.deserialize(Buffer.from(splittedUrl[1]), 'application/x-www-form-urlencoded');
 
                 // Richiamo l'endpoint 
-                const result = await this.call(request.method, splittedUrl[0], query, bufferBody, request.headers);
+                const result = await this.call(request.method, splittedUrl[0], query, body, request.headers);
                 
                 // Mando la risposta al client
                 response.statusCode = result.status;
@@ -1141,6 +1144,8 @@ export default class DedaloServer<T> {
             
             // Ottengo il contenuto
             const bufferBody = buffer.slice(endMessageHeader + this.websocketBoundary.length);
+            
+            // TODO: Deserializzo il contenuto
             
             switch(messageHeader.type) {
                 case 'asHttp': {
