@@ -3,7 +3,7 @@ import * as https from 'node:https';
 import * as fs from 'node:fs';
 import * as crypto from 'node:crypto';
 import * as path from 'node:path';
-import * as mime from 'mime';
+import mime from 'mime';
 import cluster, { Worker } from 'node:cluster';
 import { cpus } from 'node:os';
 

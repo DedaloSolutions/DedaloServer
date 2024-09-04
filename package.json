@@ -2,15 +2,15 @@
   "name": "@dedalosolutions/server",
   "version": "0.0.8",
   "description": "A simple base for build a RestApi using HTTP, HTTPS and Websocket protocols written in typescript",
-  "main": "dist/cjs/index.js",
+  "main": "cjs/index.js",
   "scripts": {
     "lint": "eslint src/*.ts --fix",
-    "precompile": "rimraf dist",
     "compile": "npm run compile:cjs",
     "compile:esm": "tsc --module ESNext --target ES2016 --outDir dist/esm",
     "compile:cjs": "tsc --module CommonJS --outDir dist/cjs",
     "obfuscate": "javascript-obfuscator dist -o dist --target node",
-    "build": "npm run lint && npm run compile && npm run obfuscate"
+    "build": "npm run lint && npm run compile && npm run obfuscate",
+    "publish": "ts-node ./ci/deploy.ts"
   },
   "files": [
     "dist/**/*"
@@ -25,27 +25,26 @@
   "author": "Elia Ravera",
   "license": "UNLICENSED",
   "dependencies": {
-    "mime": "^3.0.0",
+    "mime": "^4.0.4",
     "reflect-metadata": "^0.1.13",
     "ws": "^8.12.0"
   },
   "devDependencies": {
-    "@types/mime": "^3.0.1",
+    "@types/mime": "^3.0.4",
     "@types/ws": "^8.5.4",
     "@typescript-eslint/eslint-plugin": "^6.9.0",
     "eslint": "^8.52.0",
     "javascript-obfuscator": "^4.1.0",
-    "rimraf": "^5.0.5",
     "ts-node": "^10.9.1",
     "typescript": "^4.5.5"
   },
   "types": "./dist/cjs/index.d.ts",
   "repository": {
     "type": "git",
-    "url": "https://github.com/DedaloSolutions/DedaloAPI.git"
+    "url": "https://github.com/DedaloSolutions/DedaloServer.git"
   },
   "bugs": {
-    "url": "https://github.com/DedaloSolutions/DedaloAPI/issues"
+    "url": "https://github.com/DedaloSolutions/DedaloServer/issues"
   },
-  "homepage": "https://github.com/DedaloSolutions/DedaloAPI#readme"
+  "homepage": "https://github.com/DedaloSolutions/DedaloServer#readme"
 }
