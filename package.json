@@ -2,12 +2,18 @@
   "name": "@dedalosolutions/server",
   "version": "0.0.8",
   "description": "A simple base for build a RestApi using HTTP, HTTPS and Websocket protocols written in typescript",
-  "main": "cjs/index.js",
+  "main": "./cjs/index.js",
+  "module": "./esm/index.js",
+  "types": "./esm/index.d.ts",
+  "exports": {
+    "import": "./esm/index.js",
+    "require": "./cjs/index.js"
+  },
   "scripts": {
     "lint": "eslint src/*.ts --fix",
-    "compile": "npm run compile:cjs",
-    "compile:esm": "tsc --module ESNext --target ES2016 --outDir dist/esm",
-    "compile:cjs": "tsc --module CommonJS --outDir dist/cjs",
+    "compile": "npm run compile:cjs && npm run compile:esm",
+    "compile:esm": "tsc --project tsconfig.esm.json",
+    "compile:cjs": "tsc --project tsconfig.cjs.json",
     "obfuscate": "javascript-obfuscator dist -o dist --target node",
     "build": "npm run lint && npm run compile && npm run obfuscate",
     "publish": "ts-node ./ci/deploy.ts"
@@ -33,7 +39,6 @@
     "ts-node": "^10.9.1",
     "typescript": "^4.5.5"
   },
-  "types": "./dist/cjs/index.d.ts",
   "repository": {
     "type": "git",
     "url": "https://github.com/DedaloSolutions/DedaloServer.git"
