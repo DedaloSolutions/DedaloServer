@@ -3,7 +3,6 @@ import * as https from 'node:https';
 import * as fs from 'node:fs';
 import * as crypto from 'node:crypto';
 import * as path from 'node:path';
-import mime from 'mime';
 import cluster, { Worker } from 'node:cluster';
 import { cpus } from 'node:os';
 
@@ -67,6 +66,77 @@ export default class DedaloServer<T> {
     protected controllerFns: {
         [controllerName: string]: Array<{ name: string, instance: Function }>
     }
+
+    // Mappa dei tipi di file
+    protected mimeTypes: { [key: string]: string } = {
+        // Testo
+        ".html": "text/html",
+        ".htm": "text/html",
+        ".css": "text/css",
+        ".csv": "text/csv",
+        ".txt": "text/plain",
+        ".xml": "text/xml",
+      
+        // Immagini
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".gif": "image/gif",
+        ".bmp": "image/bmp",
+        ".webp": "image/webp",
+        ".tiff": "image/tiff",
+        ".ico": "image/vnd.microsoft.icon",
+        
+        // Audio
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".ogg": "audio/ogg",
+        ".midi": "audio/midi",
+        ".flac": "audio/flac",
+      
+        // Video
+        ".mp4": "video/mp4",
+        ".avi": "video/x-msvideo",
+        ".mov": "video/quicktime",
+        ".wmv": "video/x-ms-wmv",
+        ".mkv": "video/x-matroska",
+        ".webm": "video/webm",
+        ".flv": "video/x-flv",
+      
+        // Applicazione
+        ".pdf": "application/pdf",
+        ".json": "application/json",
+        ".js": "application/javascript",
+        ".wasm": "application/wasm",
+        ".zip": "application/zip",
+        ".tar": "application/x-tar",
+        ".rar": "application/vnd.rar",
+        ".7z": "application/x-7z-compressed",
+        ".gz": "application/gzip",
+      
+        // Formati Office
+        ".doc": "application/msword",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".xls": "application/vnd.ms-excel",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".ppt": "application/vnd.ms-powerpoint",
+        ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      
+        // Formati OpenDocument
+        ".odt": "application/vnd.oasis.opendocument.text",
+        ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+      
+        // Font
+        ".woff": "font/woff",
+        ".woff2": "font/woff2",
+        ".ttf": "font/ttf",
+        ".otf": "font/otf",
+      
+        // Altri
+        ".exe": "application/vnd.microsoft.portable-executable",
+        ".svg": "image/svg+xml",
+        ".eot": "application/vnd.ms-fontobject"
+    };
 
     // Opzioni di autorizzazione
     protected middlewareFns: { [key: string]: FunctionData<T> } = {}; // Funzioni di autorizzazione
@@ -1026,9 +1096,16 @@ export default class DedaloServer<T> {
                                         filePath = path.join(filePath, 'index.html');
                                         continue;
                                     }
+
+                                    // Estrapolo l'estensione del file e il mime type
+                                    const ext = path.extname(filePath).toLowerCase();
+                                    const mimeType = this.mimeTypes[ext] || 'application/octet-stream';
     
+                                    // Leggo il file
                                     const data = fs.readFileSync(filePath);
-                                    response.writeHead(200, undefined, { 'Content-Type': mime.getType(filePath) || 'application/octet-stream' });
+
+                                    // Termino la richiesta con il mime type e il file
+                                    response.writeHead(200, undefined, { 'Content-Type': mimeType });
                                     response.end(data);
                                     return;
                                 } else

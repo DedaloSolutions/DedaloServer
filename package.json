@@ -12,9 +12,6 @@
     "build": "npm run lint && npm run compile && npm run obfuscate",
     "publish": "ts-node ./ci/deploy.ts"
   },
-  "files": [
-    "dist/**/*"
-  ],
   "keywords": [
     "API",
     "REST API",
@@ -25,12 +22,10 @@
   "author": "Elia Ravera",
   "license": "UNLICENSED",
   "dependencies": {
-    "mime": "^4.0.4",
     "reflect-metadata": "^0.1.13",
     "ws": "^8.12.0"
   },
   "devDependencies": {
-    "@types/mime": "^3.0.4",
     "@types/ws": "^8.5.4",
     "@typescript-eslint/eslint-plugin": "^6.9.0",
     "eslint": "^8.52.0",
