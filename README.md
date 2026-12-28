@@ -247,10 +247,6 @@ websocket: {
 
 To support other content types, call `api.addParser(contentType, { fromBuffer, toBuffer })`.
 
-## Known limitations
-
-- **File uploads:** the content of the last file in a form can include the closing boundary.
-
 ## Development
 
 | Command | Description |

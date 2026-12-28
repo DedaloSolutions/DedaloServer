@@ -196,6 +196,7 @@ export default class DedaloServer<T> {
                 const returnLine = Buffer.from('\r\n');
                 const doubleReturnLine = Buffer.concat([ returnLine, returnLine ]);
                 const boundary = Buffer.concat([ Buffer.from('--' + boundaryStr), returnLine ]);
+                const endBoundary = Buffer.from('\r\n--' + boundaryStr);
 
                 // Dichiaro un indice di inizio per la ricerca all'interno del buffer
                 let startIndex: number = -1;
@@ -208,13 +209,6 @@ export default class DedaloServer<T> {
                     if(startIndex === -1)
                         break;
 
-                    // Trovo l'istanza successiva della stringa boundary
-                    let endIndex = value.indexOf(boundary, startIndex + 1);
-
-                    // Se è -1, allora è la fine del contenuto
-                    if(endIndex === -1)
-                        endIndex = value.length;
-                    
                     // Estrapolo l'intestazione
                     const endHeader = value.indexOf(doubleReturnLine, startIndex); // Trovo l'indice di divisione per l'intestazione
                     const bufferHeader = value.slice(startIndex + boundary.length, endHeader); // Ottengo dall'inizio parte (startIndex), saltando divisore e a capo (+2), fino alla fine dell'header
@@ -281,8 +275,15 @@ export default class DedaloServer<T> {
                     }
 
                     
+                    // Trovo la fine del contenuto, cioè l'a capo che precede il boundary successivo o quello di chiusura
+                    let endIndex = value.indexOf(endBoundary, endHeader + doubleReturnLine.length);
+
+                    // Se è -1, allora è la fine del contenuto
+                    if(endIndex === -1)
+                        endIndex = value.length;
+
                     // Estrapolo il contenuto
-                    const bufferContent = value.slice(endHeader + doubleReturnLine.length, endIndex); // Ottengo dalla fine dell'header, saltando il divisore, fino alla fine della parte saltando "-\r\n" (-3)
+                    const bufferContent = value.slice(endHeader + doubleReturnLine.length, endIndex); // Ottengo dalla fine dell'header, saltando il divisore, fino all'a capo prima del boundary
 
                     // Ottengo il contenuto
                     let content: any;
