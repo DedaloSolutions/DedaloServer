@@ -252,7 +252,6 @@ To support other content types, call `api.addParser(contentType, { fromBuffer, t
 - **`@Metadata()`:** the value is not available in `this.metadata`.
 - **CORS:** `domains` does not block other origins, which still receive `Access-Control-Allow-Origin: *`.
 - **File uploads:** the content of the last file in a form can include the closing boundary.
-- **Static folders:** only `index.html` files are served, and paths containing `..` can leave the folder. Do not use `directories` on a public server.
 
 ## Development
 

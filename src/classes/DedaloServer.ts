@@ -1076,40 +1076,45 @@ export default class DedaloServer<T> {
                 if(request.method === 'GET' && this.directories != undefined) {
                     for(const directory of this.directories) {
                         let url = request.url.split('?')[0];
+
+                        // Decodifico i caratteri speciali presenti nell'url
+                        try {
+                            url = decodeURIComponent(url);
+                        } catch (exception) {
+                            throw new DedaloServerException('Invalid url', 400);
+                        }
+
                         url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
-                        url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
-                        url = (url === '/') ? '' : url;
 
                         // Controllo se l'url richiesto inizia con l'url della cartella
-                        if(url.startsWith(directory.url)) {
+                        if((url + '/').startsWith(directory.url)) {
                             // Rimuovo l'inizio del url richiesto
                             url = url.substring(directory.url.length);
 
                             // Ottengo il percorso del file
-                            let filePath = path.join(directory.path, url);
+                            const rootPath = path.resolve(directory.path);
+                            let filePath = path.resolve(path.join(rootPath, url));
 
-                            while(true) {
-                                if(fs.existsSync(filePath)) {
-                                    const stats = fs.statSync(filePath);
-    
-                                    if(!stats.isFile()) {
-                                        filePath = path.join(filePath, 'index.html');
-                                        continue;
-                                    }
+                            // Controllo che il percorso non esca dalla cartella
+                            if(filePath !== rootPath && !filePath.startsWith(rootPath.endsWith(path.sep) ? rootPath : rootPath + path.sep))
+                                continue;
 
-                                    // Estrapolo l'estensione del file e il mime type
-                                    const ext = path.extname(filePath).toLowerCase();
-                                    const mimeType = this.mimeTypes[ext] || 'application/octet-stream';
-    
-                                    // Leggo il file
-                                    const data = fs.readFileSync(filePath);
+                            // Se è una cartella, cerco il file index.html al suo interno
+                            if(fs.existsSync(filePath) && fs.statSync(filePath).isDirectory())
+                                filePath = path.join(filePath, 'index.html');
 
-                                    // Termino la richiesta con il mime type e il file
-                                    response.writeHead(200, undefined, { 'Content-Type': mimeType });
-                                    response.end(data);
-                                    return;
-                                } else
-                                    break;
+                            if(fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+                                // Estrapolo l'estensione del file e il mime type
+                                const ext = path.extname(filePath).toLowerCase();
+                                const mimeType = this.mimeTypes[ext] || 'application/octet-stream';
+
+                                // Leggo il file
+                                const data = fs.readFileSync(filePath);
+
+                                // Termino la richiesta con il mime type e il file
+                                response.writeHead(200, undefined, { 'Content-Type': mimeType });
+                                response.end(data);
+                                return;
                             }
                         }
                     }
