@@ -247,7 +247,6 @@ To support other content types, call `api.addParser(contentType, { fromBuffer, t
 
 ## Known limitations
 
-- **WebSocket over HTTPS:** `onHttps` does not work.
 - **Parameter decorators:** when a method has more than one `@From...()` decorator, some of them can be ignored.
 - **`@Metadata()`:** the value is not available in `this.metadata`.
 - **File uploads:** the content of the last file in a form can include the closing boundary.

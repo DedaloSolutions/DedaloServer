@@ -887,7 +887,7 @@ export default class DedaloServer<T> {
 
                 // Se il websocket è abilitato sull'https
                 if(this.websocket.onHttps === true) {
-                    if(httpsServer != undefined) {
+                    if(this.https.enabled === false) {
                         console.error('Impossible to start the websocket server on the https: HTTPS server is disabled');
                     } else {
                         // Stampo un messaggio informativo
