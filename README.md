@@ -253,4 +253,4 @@ To support other content types, call `api.addParser(contentType, { fromBuffer, t
 | --- | --- |
 | `npm run lint` | Runs ESLint and fixes what it can |
 | `npm run compile` | Compiles the CommonJS and ESM builds into `dist` |
-| `npm run build` | Runs lint and compile, then obfuscates `dist` |
+| `npm run build` | Runs lint and compile |
