@@ -1,144 +1,263 @@
 # Dedalo Server
 
-A simple base for build rest apis using HTTP, HTTPS and Websocket protocols; written in typescript.
+A small TypeScript framework for building REST APIs with classes and decorators. The same endpoints can be called over HTTP, HTTPS and WebSocket.
 
-## Dependencies
+```typescript
+import 'reflect-metadata';
+import { DedaloServer, Controller, Url, Get } from '@dedalosolutions/server';
 
-- [reflect-metadata](https://www.npmjs.com/package/reflect-metadata)
-- [ws](https://www.npmjs.com/package/ws)
+@Url('/users')
+class UserController extends Controller<{}> {
+    @Get('/:id')
+    public get(id: string) {
+        return { id };
+    }
+}
 
-## Development dependencies
+new DedaloServer({
+    name: 'My API',
+    controllers: [ UserController ],
+    http: { enabled: true, port: 8080 }
+}).start();
+```
 
-- [typescript](https://www.npmjs.com/package/typescript)
-- [ts-node](https://www.npmjs.com/package/ts-node)
-- [nodemon](https://www.npmjs.com/package/nodemon)
-- [@types/ws](https://www.npmjs.com/package/@types/ws)
+```bash
+curl http://localhost:8080/users/42
+# {"id":"42"}
+```
 
-</br>
+## Installation
 
-## Installation and Usage
+Build the package from source:
 
-1. Clone the repository:
+```bash
+git clone https://github.com/DedaloSolutions/DedaloServer.git
+cd DedaloServer
+npm install
+npm run compile
+cp package.json dist/
+```
 
-   ```bash
-   git clone https://github.com/DedaloSolutions/DedaloServer.git
-   ```
+Then, from your own project:
 
-2. Install the dependencies:
+```bash
+npm install /path/to/DedaloServer/dist
+```
 
-   ```bash
-   cd DedaloServer && npm install
-   ```
+Your `tsconfig.json` must enable decorators:
 
-3. Build the project:
+```json
+{
+  "compilerOptions": {
+    "target": "es2016",
+    "module": "commonjs",
+    "strict": true,
+    "esModuleInterop": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true
+  }
+}
+```
 
-   ```bash
-   npm run build
-   ```
+### Running the example
 
-4. Start the server:
-   ```bash
-   npm run start
-   ```
+The [example](example) folder contains a complete server. It listens on port 80, which you can change in [example/src/app.ts](example/src/app.ts).
 
-</br>
+```bash
+cd example
+npx ts-node index.ts
+```
 
 ## Controllers and endpoints
 
-- **Add a controller class** There is already an ExampleController.ts file in the **examples** that shows how to make a simple controller. You must write a class that extends the **Controller** class and has a **@Url** decorator before the class declaration.
+A controller is a class that extends `Controller` and has the `@Url()` decorator. Its endpoints are public, non-static methods decorated with `@Get()`, `@Post()`, `@Put()`, `@Patch()` or `@Delete()`.
 
-- **Add some endpoints**: insert a **public** and **not static** function in the controller, then add to it a decorator with the url of the endpoint as parameter. The decorators available are:
-  - @Get()
-  - @Post()
-  - @Put()
-  - @Patch()
-  - @Delete()
-  
-  These decorators accept a optional parameter (that has the default value of **"/"**) that is the url of the endpoint. A **url** can have some parameters, in the form of **:parameterName**; for example: /users/:id.
+All of these decorators take an optional URL, `/` by default, which can contain parameters such as `/:id`. The full address of an endpoint is:
 
-  <br>
+```
+http://host/{url option}/{controller url}/{endpoint url}
+```
 
-  Also, there are some miscellaneous decorators:
-    - @Silent() - To not log anything when a request is made
-    - @IgnoreMissingParams() - To not check if all the required parameters are present
+Endpoints are matched in declaration order, so declare `/list` before `/:id`.
 
-  </br>
+The returned value is sent as JSON. To send something else, set `this.contentType` and return a `Buffer` or a string.
 
-  Every parameters specified in the **endpoint function** will be automatically popolated from the request's **url** parameters, query data or body. The priority order is:
-  - From body
-  - From query data
-  - From url parameters
+### Parameters
 
-  </br>
+Method parameters are filled in by name from the request, looking in this order:
 
-  To specify the **parameter origin** you can use one of the following decorators:
-  - FromBody()
-  - FromQuery()
-  - FromParams()
+1. Query string
+2. Body (JSON, `application/x-www-form-urlencoded` or `multipart/form-data`)
+3. URL parameters
 
-  </br>
+If a required parameter is missing, the server replies with status 400. Give a parameter a default value to make it optional:
 
-  You can also specify the **name** that the variable has **in the request's data**.
+```typescript
+@Get('/list')
+public list(page: string = '1') { /* ... */ }
+```
 
-  If a parameter is optional, you must write the type of that parameter in union with **"undefined"**, for example:
+Values are not converted to the declared type: anything from the query string or the URL is a string.
 
-  ```typescript
-  public static function test(optionalParameter: string | undefined = undefined)
-  ```
-  
-  If a required parameter, (that is it cannot be undefined and does not have a default value) is missing in the request's data a **MissingParameterException** will be raised.
+To choose where a parameter comes from, use `@FromQuery()`, `@FromBody()` or `@FromParams()`. Each accepts the name used in the request, if it differs from the parameter name:
 
-  Every request will have access to a **this** object, that will contain:
-  - **params**: The parameters in the url
-  - **query**: The data retrived by the query string in the request's url
-  - **body**: The request's body
-  - **api**: variable, that contains the instance of the api
-  - **common**: A custom object that will be shared between the authorization and endpoint functions, and **it will be kept during all the connection long**; useful with the authorization used along websocket. You can customize it's type by specifing the class in the **api constructor**
+```typescript
+@Get('/search')
+public search(@FromQuery('q') text: string) { /* ... */ }
+```
 
-- **Add the controller to the api instance** You can add it to the array into the RestApi's instance creation.
+`@FromLocal()` marks a parameter that does not come from the request. It is `undefined` when the endpoint is called remotely.
 
-</br>
+### Request data
 
-## Authorization
+Inside an endpoint or a middleware, `this` provides:
 
-The API offer an a authorization system:
+| Property | Content |
+| --- | --- |
+| `method`, `url`, `headers` | Details of the request |
+| `params`, `query`, `body` | Data sent with the request |
+| `session` | The session object (see [Sessions](#sessions)) |
+| `api` | The `DedaloServer` instance |
+| `contentType` | Content type of the response, which you can change |
 
-- You can define, in the API constructor, under **middleware property**:
-  - **The controller** that will contain all the function for authorize the call of an endpoint
-  - **The names of the functions that will be called before every endpoint** (excepts the ones with **@noAuthCheck** decorator). The parameters will be populated from the request's data as the endpoints.
-  - **If the check must pass on every auth function, or if one it's enough.** You can set it through **mustHaveConfirmFromAll** boolean.
-- The authorization can be overwritten by the:
-  - **@authCheck** decorator, that require the names of the function to call and, optionally, if all must pass
-  - **@noAuthCheck** decorator, that ignores every auth check, useful for login endpoints
+### Errors
 
-</br>
+Throw a `DedaloServerException` to reply with an error. The status defaults to 500.
 
-## Asynchronous Events
+```typescript
+throw new DedaloServerException('User not found', 404);
+throw new DedaloServerException({ message: 'Invalid name', field: 'name' }, 400);
+```
 
-The API offer supports to asynchronous events:
+### Other decorators
 
-- To get all the websockets **metadata object** and their **id**, you can call the function **getWebsockets** from the api instance.
-- With their id you can emit events using the function **emit**. It takes three parameters:
-  - **The id** (or ids) of the websocket recipient(s); you can use the special value **"broadcast"** to emit the event to all the websockets connected.
-  - **The event name**, just a simple string that rappresents the event
-  - **The event data**, any object that can be sended through websocket
+- `@Silent()`: does not log requests to the endpoint.
+- `@IgnoreMissingParams()`: passes `undefined` for missing parameters instead of replying with an error.
 
-</br>
+## Middlewares
 
-## Url example
+Middlewares decide whether a request can reach an endpoint. They are methods of a single controller class, and their parameters are filled in like those of an endpoint. Returning `false` produces a 401 response; to send a different error, throw a `DedaloServerException`.
 
-To call an endpoint, you must call a url like:
+```typescript
+class Middleware extends Controller<Session> {
+    public isLogged() {
+        return this.headers['authorization'] === 'Bearer ' + process.env.API_TOKEN;
+    }
 
-  ```bash
-  http://www.yoursite.com/${base_url}/${controller_url}/${endpoint_url}
-  ```
+    public isAdmin() { /* ... */ }
+}
 
-  Where there are:
+new DedaloServer({
+    // ...
+    middleware: {
+        controller: Middleware,
+        defaultMiddlewares: 'isLogged' // Runs before every endpoint
+    }
+});
+```
 
-  - **The base url**, defined within the API constructor, that is global for all the APIs
-  - **The controller url**, defined within the controller file, with the **Url()** decorator
-  - **The endpoint url**, defined in the decorator over the function that rappresent the endpoint
+Override the default on a single endpoint with:
 
-</br>
+- `@Middlewares('isAdmin')`: uses these middlewares **instead of** the default ones.
+- `@NoMiddlewares()`: runs none, which is useful for a login endpoint.
 
+Combine several middlewares with `and()` and `or()`. An array is equivalent to `and()`.
 
+```typescript
+@Middlewares(and('isLogged', or('isAdmin', 'isOwner')))
+```
+
+Every middleware in the expression is run, even when the result is already decided.
+
+## Sessions
+
+Pass a class with a parameterless constructor as the `session` option to define the type of `this.session`.
+
+A session lasts as long as its WebSocket connection. Over HTTP, every request gets a new one.
+
+## WebSocket
+
+Set `websocket: true` to accept WebSocket connections on the HTTP server. Each message is a JSON header, followed by `\r\n` and an optional body.
+
+To call an endpoint, send a header like this:
+
+```json
+{ "id": "1", "type": "asHttp", "method": "GET", "url": "/users/42", "headers": {} }
+```
+
+The response has the same structure, and its header repeats the `id` of the request:
+
+```
+{"id":"1","contentType":"application/json","status":200}\r\n{"id":"42"}
+```
+
+A message with `"type": "ping"` receives a reply with status 200 and no body.
+
+### Events
+
+The server can send events to connected clients:
+
+```typescript
+const clients = await api.getWebsocket();             // [{ id, session }, ...]
+
+await api.emit(clients[0].id, 'news', { text: 'Hi' }); // One client, or an array of ids
+await api.emit('broadcast', 'news', { text: 'Hi' });   // Every client
+```
+
+Clients receive the header `{"eventName":"news","contentType":"application/json"}`, followed by `\r\n` and the data.
+
+### Reverse clients
+
+With `websocket.reverseClients` the server opens the connection itself, for example when it is behind a NAT. Once connected, it sends a handshake with its `friendlyName` and `apiPrefix`, and the other side can then call its endpoints.
+
+```typescript
+websocket: {
+    enabled: false,
+    reverseClients: [{
+        friendlyName: 'office',
+        address: 'gateway.example.com/reverse',
+        useSecureConnection: true,
+        timeoutReconnect: 5000 // Milliseconds. Without it, the server does not reconnect
+    }]
+}
+```
+
+## Options
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `name` | Name of the API (required) | |
+| `controllers` | Array of controller classes (required) | |
+| `url` | Prefix for all endpoints | `/` |
+| `http` | `true`, or `{ enabled, port }` | Disabled, port 80 |
+| `https` | `{ enabled, port, keyPath, certPath }` | Disabled, port 443 |
+| `websocket` | `true`, or `{ enabled, onHttp, onHttps, reverseClients }`. `onHttp` can also be a separate port number | Disabled |
+| `middleware` | `{ controller, defaultMiddlewares }` | None |
+| `session` | Session class | Empty object |
+| `cors` | `true`, or `{ enabled, domains, headers }` | Disabled |
+| `cluster` | `true` for one process per CPU, or `{ enabled, length }` | Disabled |
+| `directories` | Folders to serve, as paths or `{ path, url }` | None |
+| `responseType` | Default content type of responses | `application/json` |
+| `maxPostLength` | Maximum body size in bytes | 1000000 |
+| `log` | Logs requests to the console | `false` |
+
+To support other content types, call `api.addParser(contentType, { fromBuffer, toBuffer })`.
+
+## Known limitations
+
+- **ES modules:** Node.js cannot load the ESM build directly, because its imports have no file extensions. Use `require`, or TypeScript compiled to CommonJS.
+- **WebSocket parameters:** only URL parameters reach the endpoint. The query string is dropped and the body is not parsed.
+- **WebSocket over HTTPS:** `onHttps` does not work.
+- **Parameter decorators:** when a method has more than one `@From...()` decorator, some of them can be ignored.
+- **`@Metadata()`:** the value is not available in `this.metadata`.
+- **CORS:** `domains` does not block other origins, which still receive `Access-Control-Allow-Origin: *`.
+- **File uploads:** the content of the last file in a form can include the closing boundary.
+- **Static folders:** only `index.html` files are served, and paths containing `..` can leave the folder. Do not use `directories` on a public server.
+
+## Development
+
+| Command | Description |
+| --- | --- |
+| `npm run lint` | Runs ESLint and fixes what it can |
+| `npm run compile` | Compiles the CommonJS and ESM builds into `dist` |
+| `npm run build` | Runs lint and compile, then obfuscates `dist` |
