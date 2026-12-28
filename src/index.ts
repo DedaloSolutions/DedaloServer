@@ -7,9 +7,14 @@ import and from './functions/and';
 import or from './functions/or';
 
 import Argument from './interfaces/Argument';
+import CallResult from './interfaces/CallResult';
 import ClientOptions from './interfaces/ClientOptions';
 import ClusterMessage from './interfaces/ClusterMessage';
 import ClusterResponse from './interfaces/ClusterResponse';
+import ConnectionData from './interfaces/ConnectionData';
+import CorsOptions from './interfaces/CorsOptions';
+import DirectoryOptions from './interfaces/DirectoryOptions';
+import ErrorContext from './interfaces/ErrorContext';
 import Options from './interfaces/Options';
 import EndpointData from './interfaces/EndpointData';
 import File from './interfaces/File';
@@ -39,6 +44,8 @@ import IgnoreMissingParams from './decorators/Miscellaneous/IgnoreMissingParams'
 import Middlewares from './decorators/Middleware/Middlewares';
 import NoMiddlewares from './decorators/Middleware/NoMiddlewares';
 
+import Cors from './decorators/Cors/Cors';
+
 import Metadata from './decorators/Metadata/Metadata';
 import Silent from './decorators/Miscellaneous/Silent';
 
@@ -47,10 +54,10 @@ import Silent from './decorators/Miscellaneous/Silent';
 export {
 	DedaloServer, Controller, DedaloServerException,
 	ConcatMiddleware, and, or,
-	Argument, WebsocketRequestMessage, ClientOptions, ClusterMessage, ClusterResponse, Formatter, File, Options, EndpointData, FunctionData, MiscellaneousData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage,
+	Argument, WebsocketRequestMessage, CallResult, ClientOptions, ClusterMessage, ClusterResponse, ConnectionData, CorsOptions, DirectoryOptions, ErrorContext, Formatter, File, Options, EndpointData, FunctionData, MiscellaneousData, WebsocketData, WebsocketHandshakeMessage, WebsocketMessage,
 	Url,
 	Get, Post, Put, Patch, Delete,
 	FromParams, FromQuery, FromBody, FromLocal,
-	IgnoreMissingParams, Silent, Metadata,
+	IgnoreMissingParams, Silent, Metadata, Cors,
 	Middlewares, NoMiddlewares
 };

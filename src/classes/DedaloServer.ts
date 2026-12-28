@@ -1,8 +1,9 @@
 import * as http from 'node:http'
 import * as https from 'node:https';
 import * as fs from 'node:fs';
-import * as crypto from 'node:crypto';
+import * as net from 'node:net';
 import * as path from 'node:path';
+import { TLSSocket } from 'node:tls';
 import cluster, { Worker } from 'node:cluster';
 import { cpus } from 'node:os';
 
@@ -13,9 +14,14 @@ import Controller from './Controller';
 import DedaloServerException from './DedaloServerException';
 
 import Argument from '../interfaces/Argument';
+import CallResult from '../interfaces/CallResult';
 import ClientOptions from '../interfaces/ClientOptions';
 import ClusterMessage from '../interfaces/ClusterMessage';
 import ClusterResponse from '../interfaces/ClusterResponse';
+import ConnectionData from '../interfaces/ConnectionData';
+import CorsOptions from '../interfaces/CorsOptions';
+import DirectoryOptions from '../interfaces/DirectoryOptions';
+import ErrorContext from '../interfaces/ErrorContext';
 import Options from '../interfaces/Options';
 import EndpointData from '../interfaces/EndpointData';
 import FunctionData from '../interfaces/FunctionData';
@@ -27,6 +33,7 @@ import endpointSymbol from '../decorators/Endpoint/Symbol';
 import authSymbol from '../decorators/Middleware/Symbol';
 import parametersSymbol from '../decorators/Parameters/Symbol';
 import metadataSymbol from '../decorators/Metadata/Symbol';
+import corsSymbol from '../decorators/Cors/Symbol';
 import miscellaneousSymbol from '../decorators/Miscellaneous/Symbol';
 
 import Formatter from '../interfaces/Formatter';
@@ -40,6 +47,7 @@ import WebsocketPingMessage from '../interfaces/WebsocketPingMessage';
 
 // Eccezioni
 const MethodOrUrlUndefinedException = new DedaloServerException('Method or url not defined', 500);
+const ForbiddenException = new DedaloServerException('Forbidden', 403);
 const UrlNotFoundException = new DedaloServerException('Not found', 404);
 const UnauthorizatedException = new DedaloServerException('Authentication not valid', 401);
 const CannotHandleRequestException = new DedaloServerException('The server could\'t understand the request', 400);
@@ -57,7 +65,7 @@ export default class DedaloServer<T> {
     protected responseType: string = 'application/json'; // Il tipo di risposta da restituire 
 
     // Configurazione HTTP
-    protected cors: { enabled: false } | { enabled: true, domains?: Array<string>, headers?: Array<string> };
+    protected cors: { enabled: false } | ({ enabled: true } & CorsOptions);
     protected maxPostLength: number = 1e6; // Massima lunghezza di una POST (default: 1e6)
 
     // Mappa degli endpoint
@@ -77,6 +85,8 @@ export default class DedaloServer<T> {
         ".csv": "text/csv",
         ".txt": "text/plain",
         ".xml": "text/xml",
+        ".md": "text/markdown",
+        ".yaml": "application/x-yaml",
       
         // Immagini
         ".jpg": "image/jpeg",
@@ -107,6 +117,7 @@ export default class DedaloServer<T> {
         // Applicazione
         ".pdf": "application/pdf",
         ".json": "application/json",
+        ".jsonld": "application/ld+json",
         ".js": "application/javascript",
         ".wasm": "application/wasm",
         ".zip": "application/zip",
@@ -134,6 +145,7 @@ export default class DedaloServer<T> {
         ".otf": "font/otf",
       
         // Altri
+        ".apk": "application/vnd.android.package-archive",
         ".exe": "application/vnd.microsoft.portable-executable",
         ".svg": "image/svg+xml",
         ".eot": "application/vnd.ms-fontobject"
@@ -146,7 +158,18 @@ export default class DedaloServer<T> {
     // Opzioni Server
     protected http: { enabled: false } | { enabled: true, port?: number };
     protected https: { enabled: false } | { enabled: true, port?: number, keyPath: string, certPath: string };
-    protected websocket: ({ enabled: false } | { enabled: true, onHttp?: boolean | number, onHttps?: boolean }) & { reverseClients?: Array<ClientOptions> };
+    protected websocket: ({ enabled: false } | { enabled: true, onHttp?: boolean | number, onHttps?: boolean }) & { reverseClients?: Array<ClientOptions>, pingInterval?: number };
+
+    // Istanze dei server avviati
+    protected httpServer?: http.Server;
+    protected httpsServer?: https.Server;
+    protected websocketServers: Array<WebSocketServer> = [];
+    protected reverseTimeouts: Set<NodeJS.Timeout> = new Set(); // Riconnessioni in attesa dei websocket inversi
+
+    // Stato del server
+    protected startPromise?: Promise<void>;
+    protected closePromise?: Promise<void>;
+    protected clusterMessageHandler?: (message: any) => void;
 
     // Cluster
     protected clusterWorkers: Array<Worker>; // Array di processi figli, se il cluster è attivo
@@ -162,8 +185,10 @@ export default class DedaloServer<T> {
     protected session?: new () => T;
 
     // Altre Opzioni 
-    protected directories?: Array<{ path: string, url: string }>;
+    protected directories?: Array<DirectoryOptions & { url: string }>;
     protected log: boolean;
+    protected trustProxy: boolean; // Indica se considerare l'header X-Forwarded-For
+    protected onError?: (exception: unknown, context: ErrorContext) => any | Promise<any>; // Gestione personalizzata degli errori
 
     // Formattatori
     protected formatters: { [mimeType: string]: Formatter } = {
@@ -370,7 +395,8 @@ export default class DedaloServer<T> {
                                 let name = names[i];
     
                                 // Controllo se è già presente in currentObj
-                                if(name in currentObj) {
+                                // Ignoro le proprietà ereditate, per non modificare Object.prototype
+                                if(Object.prototype.hasOwnProperty.call(currentObj, name)) {
                                     // Aggiorno il nuovo oggetto
                                     currentObj = currentObj[name];
                                     
@@ -397,9 +423,18 @@ export default class DedaloServer<T> {
                                     }
                                 }
                             );
-                        } else
-                            // Altrimenti inserisco direttamente la variabile
-                            body[name] = value;
+                        } else {
+                            const current = Object.prototype.hasOwnProperty.call(body, name) ? body[name] : undefined;
+
+                            // Se il parametro è ripetuto, raggruppo i valori in un array
+                            if(Array.isArray(current))
+                                current.push(value);
+                            else if(typeof current === 'string')
+                                body[name] = [ current, value ];
+                            else
+                                // Altrimenti inserisco direttamente la variabile
+                                body[name] = value;
+                        }
                     }
                 );
     
@@ -436,7 +471,7 @@ export default class DedaloServer<T> {
         this.maxPostLength = (options.maxPostLength == undefined) ? this.maxPostLength : options.maxPostLength;
 
         // Mappa degli endpoint
-        this.urlMap = {};
+        this.urlMap = Object.create(null); // Senza prototipo, in quanto il metodo cercato può arrivare dal client
         this.controllerFns = {};
 
         // Opzioni di autorizzazione
@@ -467,7 +502,8 @@ export default class DedaloServer<T> {
 
             for(const directory of options.directories) {
                 // Converto directory in un oggetto standard
-                const dir = {
+                const dir: DirectoryOptions & { url: string } = {
+                    ...((typeof directory === 'string') ? {} : directory),
                     path: (typeof directory === 'string') ? directory : directory.path,
                     url: (typeof directory === 'string' || directory.url == undefined) ? '/' : directory.url
                 };
@@ -476,6 +512,20 @@ export default class DedaloServer<T> {
                 dir.url = dir.url.startsWith('/') ? dir.url.slice(1) : dir.url; // Rimuovo lo slash all'inizio
                 dir.url = dir.url.endsWith('/') ? dir.url : dir.url + '/'; // Inserisco lo slash alla fine
                 dir.url = (dir.url === '/') ? '' : dir.url;
+
+                // Normalizzo le estensioni: minuscole e con il punto iniziale
+                const normalizeExtension = (extension: string) => (extension.startsWith('.') ? extension : '.' + extension).toLowerCase();
+
+                dir.allowedExtensions = dir.allowedExtensions?.map(normalizeExtension);
+
+                if(dir.mimeTypes != undefined) {
+                    const mimeTypes: { [extension: string]: string } = {};
+
+                    for(const extension in dir.mimeTypes)
+                        mimeTypes[normalizeExtension(extension)] = dir.mimeTypes[extension];
+
+                    dir.mimeTypes = mimeTypes;
+                }
 
                 // Verifico che esista e di avere i permessi
                 if(!fs.existsSync(dir.path))
@@ -499,6 +549,8 @@ export default class DedaloServer<T> {
         }
 
         this.log = (options.log === undefined) ? false : options.log;
+        this.trustProxy = options.trustProxy === true;
+        this.onError = options.onError;
         
 
         // Se l'https è abilitato, controllo che i certificati esistano
@@ -613,6 +665,7 @@ export default class DedaloServer<T> {
                             endpoint: Reflect.getMetadata(endpointSymbol, controller.prototype, fnName),
                             middlewares: Reflect.getMetadata(authSymbol, controller.prototype, fnName),
                             metadata: Reflect.getMetadata(metadataSymbol, controller.prototype, fnName),
+                            cors: Reflect.getMetadata(corsSymbol, controller.prototype, fnName),
                             miscellaneaous: Reflect.getMetadata(miscellaneousSymbol, controller.prototype, fnName)
                         }
                     }
@@ -653,324 +706,632 @@ export default class DedaloServer<T> {
             }
         );
 
-        // Se il cluster è abilitato
-        if(this.clusterOpt != undefined && this.clusterOpt.enabled) {
-            // Se è il processo primario
-            if(cluster.isPrimary) {
-                // Dichiaro la funzione per aggiungere un processo figlio
-                const spawnWorker = (): Worker => {
-                    // Creo il processo figlio
-                    const worker = cluster.fork();
-                    
-                    // Loggo la creazione del nuovo processo figlio
-                    if(this.log)
-                        console.log('[' + worker.process.pid + '] Worker avviato!');
+    }
 
-                    // Inserisco il worker nell'array
-                    this.clusterWorkers.push(worker);
 
-                    // Associo l'handler per gestire i messaggi
-                    worker.on('message',
-                        (message: ClusterMessage | ClusterResponse<T>) => {
-                            this.handleClusterMessage(message, worker);
-                        }
-                    );
+    /**
+     * L'istanza nativa del server HTTP, se avviato nel processo corrente
+     */
+    get nativeHttp(): http.Server | undefined {
+        return this.httpServer;
+    }
 
-                    // Associo l'handler per l'uscita del processo
-                    worker.on('exit',
-                        (code: number) => {
-                            // Rimuovo il worker corrente
-                            this.clusterWorkers.splice(this.clusterWorkers.findIndex((_worker) => _worker.id === worker.id), 1);
-
-                            // Loggo la distruzione del processo
-                            if(this.log)
-                                console.log('[' + worker.process.pid + '] Worker terminato con codice ' + code + '');
-                        
-                            // Creo un nuovo worker
-                            spawnWorker();
-                        }
-                    );
-
-                    return worker;
-                }
-
-                // Creo i processi figli
-                const len: number = (this.clusterOpt.length === 'max') ? cpus().length : this.clusterOpt.length;
-
-                for(let i=0; i<len; i++)
-                    spawnWorker();
-            } else {
-                process.on('message',
-                    async (message: ClusterMessage | ClusterResponse<T>) => {
-                        this.handleClusterMessage(message);
-                    }
-                )
-            }
-        }
+    /**
+     * L'istanza nativa del server HTTPS, se avviato nel processo corrente
+     */
+    get nativeHttps(): https.Server | undefined {
+        return this.httpsServer;
     }
 
 
     /**
      * Avvia tutti i server richiesti nella configurazione
+     * @returns Una promise risolta quando tutti i server sono in ascolto
      */
-    public start() {
-        // Inizializzo i server necessari
-        // HTTP
-        let httpServer: http.Server | undefined = undefined;
+    public async start(): Promise<void> {
+        if(this.startPromise != undefined)
+            throw new Error('The server is already started');
 
-        // Se l'http è abilitato
+        const isPrimary = this.clusterOpt.enabled && cluster.isPrimary;
+
+        this.startPromise = isPrimary ? this.startCluster() : this.startServers();
+
+        try {
+            await this.startPromise;
+        } catch (exception) {
+            // Chiudo i server che sono riusciti a partire
+            await this.close(0);
+
+            // Un processo figlio senza server è inutile: lo termino, in modo da avvisare il processo principale
+            if(this.clusterOpt.enabled && cluster.isWorker) {
+                console.error(exception);
+                process.exit(1);
+            }
+
+            throw exception;
+        }
+    }
+
+    /**
+     * Chiude tutti i server, i websocket e i processi del cluster
+     * @param timeout Il tempo, in millisecondi, concesso alle richieste in corso per terminare
+     * @returns Una promise risolta quando tutto è stato chiuso
+     */
+    public close(timeout: number = 10000): Promise<void> {
+        // Se il server non è avviato, non c'è nulla da chiudere
+        if(this.startPromise == undefined)
+            return Promise.resolve();
+
+        // Se è già in chiusura, restituisco la stessa promise
+        if(this.closePromise == undefined)
+            this.closePromise = (async () => {
+                // Attendo che l'avvio sia terminato
+                await this.startPromise!.catch(() => {});
+
+                if(this.clusterOpt.enabled && cluster.isPrimary)
+                    await this.closeCluster(timeout);
+                else
+                    await this.closeServers(timeout);
+            })().finally(
+                () => {
+                    this.startPromise = undefined;
+                    this.closePromise = undefined;
+                }
+            );
+
+        return this.closePromise;
+    }
+
+
+    /**
+     * Crea i processi figli
+     * @returns Una promise risolta quando tutti i processi figli sono in ascolto
+     */
+    protected async startCluster(): Promise<void> {
+        if(!this.clusterOpt.enabled)
+            return;
+
+        // Conto i server che ogni processo figlio deve avviare
+        const servers: number = [ this.http.enabled, this.https.enabled, typeof this.getWebsocketHttp() === 'number' ].filter(enabled => enabled).length;
+        const len: number = (this.clusterOpt.length === 'max') ? cpus().length : this.clusterOpt.length;
+
+        if(this.log) {
+            if(this.http.enabled)
+                console.log('Server HTTP started on the port ' + (this.http.port ?? 80));
+
+            if(this.https.enabled)
+                console.log('Server HTTPS started on the port ' + (this.https.port ?? 443));
+        }
+
+        await Promise.all(Array.from({ length: len }, () => this.spawnWorker(servers)));
+    }
+
+    /**
+     * Crea un processo figlio, che viene ricreato in caso di uscita
+     * @param servers Il numero di server che il processo deve avviare
+     * @returns Una promise risolta quando il processo figlio è in ascolto
+     */
+    protected spawnWorker(servers: number): Promise<void> {
+        return new Promise<void>(
+            (resolve, reject) => {
+                // Creo il processo figlio
+                const worker = cluster.fork();
+                let ready: boolean = false;
+                let listening: number = 0;
+
+                // Loggo la creazione del nuovo processo figlio
+                if(this.log)
+                    console.log('[' + worker.process.pid + '] Worker avviato!');
+
+                // Inserisco il worker nell'array
+                this.clusterWorkers.push(worker);
+
+                const onReady = () => {
+                    ready = true;
+                    resolve();
+                };
+
+                // Il processo è pronto quando tutti i suoi server sono in ascolto
+                if(servers === 0)
+                    worker.once('online', onReady);
+                else
+                    worker.on('listening',
+                        () => {
+                            listening++;
+
+                            if(listening === servers)
+                                onReady();
+                        }
+                    );
+
+                // Associo l'handler per gestire i messaggi
+                worker.on('message',
+                    (message: ClusterMessage | ClusterResponse<T>) => {
+                        this.handleClusterMessage(message, worker);
+                    }
+                );
+
+                // Associo l'handler per l'uscita del processo
+                worker.on('exit',
+                    (code: number) => {
+                        // Rimuovo il worker corrente
+                        this.clusterWorkers.splice(this.clusterWorkers.findIndex((_worker) => _worker.id === worker.id), 1);
+
+                        // Loggo la distruzione del processo
+                        if(this.log)
+                            console.log('[' + worker.process.pid + '] Worker terminato con codice ' + code + '');
+
+                        // Se non è riuscito ad avviarsi, segnalo l'errore
+                        if(!ready)
+                            reject(new Error('Worker exited with code ' + code + ' before being ready'));
+                        else if(this.closePromise == undefined)
+                            // Creo un nuovo worker, a meno che il server non sia in chiusura
+                            this.respawnWorker(servers);
+                    }
+                );
+            }
+        );
+    }
+
+    /**
+     * Ricrea un processo figlio terminato, riprovando se non riesce ad avviarsi
+     * @param servers Il numero di server che il processo deve avviare
+     */
+    protected respawnWorker(servers: number): void {
+        this.spawnWorker(servers).catch(
+            (exception) => {
+                console.error(exception);
+
+                if(this.closePromise == undefined && this.startPromise != undefined)
+                    this.respawnWorker(servers);
+            }
+        );
+    }
+
+    /**
+     * Termina tutti i processi figli
+     * @param timeout Il tempo, in millisecondi, concesso ai processi per terminare
+     */
+    protected async closeCluster(timeout: number): Promise<void> {
+        await Promise.all(
+            this.clusterWorkers.map(
+                (worker) => new Promise<void>(
+                    (resolve) => {
+                        // Se il processo non risponde, lo termino forzatamente
+                        const killTimeout = setTimeout(() => worker.process.kill('SIGKILL'), timeout + 1000);
+
+                        worker.once('exit',
+                            () => {
+                                clearTimeout(killTimeout);
+                                resolve();
+                            }
+                        );
+
+                        // Chiedo al processo di chiudersi. L'errore viene ignorato, in quanto il processo potrebbe essere già in uscita
+                        if(worker.isConnected())
+                            worker.send({ type: 'message', event: 'CLOSE', data: { timeout } }, () => {});
+                    }
+                )
+            )
+        );
+    }
+
+
+    /**
+     * Ottiene dove avviare il websocket non sicuro
+     * @returns Una porta, true se va avviato sul server HTTP oppure false se non va avviato
+     */
+    protected getWebsocketHttp(): number | boolean {
+        if(!this.websocket.enabled || this.websocket.onHttp == undefined || this.websocket.onHttp === false)
+            return false;
+
+        // Se è abilitato ma senza porta, controllo che il server http sia presente
+        if(this.websocket.onHttp === true) {
+            if(!this.http.enabled)
+                console.error('Impossible to start the websocket server on the http: HTTP server is disabled');
+
+            return this.http.enabled;
+        }
+
+        // Controllo se la porta è già occupata
+        if((this.http.enabled && this.websocket.onHttp === (this.http.port ?? 80)) || (this.https.enabled && this.websocket.onHttp === (this.https.port ?? 443))) {
+            console.error('Impossible to start the websocket server on the http: Port unavailable');
+            return false;
+        }
+
+        return this.websocket.onHttp;
+    }
+
+    /**
+     * Avvia i server nel processo corrente
+     */
+    protected async startServers(): Promise<void> {
+        // I messaggi informativi vengono stampati una sola volta, dal processo principale
+        const log = this.log && cluster.isPrimary;
+        const listening: Array<Promise<void>> = [];
+
+        // Attende che un server sia in ascolto
+        const waitListening = (server: http.Server | https.Server | WebSocketServer) => new Promise<void>(
+            (resolve, reject) => {
+                (server as http.Server).once('error', reject);
+                (server as http.Server).once('listening',
+                    () => {
+                        server.removeListener('error', reject);
+                        resolve();
+                    }
+                );
+            }
+        );
+
+        // Se è un processo figlio, ricevo i messaggi dal processo principale
+        if(this.clusterOpt.enabled) {
+            this.clusterMessageHandler = (message: ClusterMessage | ClusterResponse<T>) => {
+                this.handleClusterMessage(message);
+            };
+
+            process.on('message', this.clusterMessageHandler);
+        }
+
+        // HTTP
         if(this.http.enabled) {
             // Ottengo la porta dove abilitare il server http
-            const port: number = (this.http.port == undefined) ? 80 : this.http.port;
+            const port: number = this.http.port ?? 80;
+
+            // Creo e avvio il server http
+            this.httpServer = http.createServer((request, response) => this.handleHTTP(request, response));
+            listening.push(waitListening(this.httpServer));
+            this.httpServer.listen(port);
 
             // Stampo un messaggio informativo
-            if(this.log && cluster?.isPrimary)
+            if(log)
                 console.log('Server HTTP started on the port ' + port);
-
-            // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
-            if(!this.clusterOpt.enabled || (this.clusterOpt.enabled && cluster.isWorker)) {
-                // Creo il server http
-                httpServer = http.createServer(
-                    (request, response) => {
-                        this.handleHTTP(request, response);
-                    }
-                );
-
-                // Avvio il server http
-                httpServer.listen(port);
-            }
         }
-
 
         // HTTPS
-        let httpsServer: https.Server | undefined = undefined;
-
         if(this.https.enabled) {
             // Ottengo la porta dove avviare il server
-            const port: number = (this.https.port == undefined) ? 443 : this.https.port;
+            const port: number = this.https.port ?? 443;
+
+            // Creo e avvio il server https
+            this.httpsServer = https.createServer(
+                {
+                    key: fs.readFileSync(this.https.keyPath),
+                    cert: fs.readFileSync(this.https.certPath)
+                },
+                (request, response) => this.handleHTTP(request, response)
+            );
+            listening.push(waitListening(this.httpsServer));
+            this.httpsServer.listen(port);
 
             // Stampo un messaggio informativo
-            if(this.log && cluster.isPrimary)
+            if(log)
                 console.log('Server HTTPS started on the port ' + port);
-
-            // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
-            if(!this.clusterOpt?.enabled || (this.clusterOpt?.enabled && cluster.isWorker)) {
-                // Creo il server https
-                httpsServer = https.createServer(
-                    {
-                        key: fs.readFileSync(this.https.keyPath),
-                        cert: fs.readFileSync(this.https.certPath)
-                    },
-                    async (request, response) => {
-                        this.handleHTTP(request, response);
-                    }
-                );
-
-                // Avvio il server
-                httpsServer.listen(port);
-            }
         }
-
 
         // WebSocket
-        if(this.websocket.enabled || (this.websocket.reverseClients != undefined && this.websocket.reverseClients.length > 0)) {
-            // Dichiaro la funzione per inizializzare una nuova connessione websocket
-            const initWebsocket = async (ws: WebSocket, silent: boolean = false) => {
-                // Genero le informazioni relative al websocket
-                const wsData: WebsocketData<T> = {
-                    id: '',
-                    ws: ws,
-                    session: ((this.session == undefined) ? {} : new this.session()) as any
-                }
-    
-                // Genero un ID univoco per il websocket
-                while(true) {
-                    wsData.id = DedaloServer.generateId();
-    
-                    if(wsData.id !== 'broadcast') {
-                        const isAvailable = await new Promise<boolean>(
-                            (resolve) => {
-                                // Genero un id univoco per il messaggio
-                                let messageId: string | undefined = undefined;
+        const addWebsocketServer = (server: WebSocketServer) => {
+            server.on('connection', (ws, request) => this.initWebsocket(ws, request));
+            this.websocketServers.push(server);
+        };
 
-                                while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
-                                    messageId = DedaloServer.generateId();
-                                
-                                // Se il cluster è abilitato e sono un processo figlio
-                                if(this.clusterOpt.enabled) {
-                                    // Inizializzo il messaggio
-                                    const message: ClusterMessage = {
-                                        type: 'message',
-                                        id: messageId!,
-                                        event: 'IS_ID_AVAILABLE',
-                                        data: { id: wsData.id }
-                                    }
+        const websocketHttp = this.getWebsocketHttp();
 
-                                    // Aggiungo il messaggio all'array
-                                    this.clusterMessages.push({
-                                        ...message,
-                                        resolve: resolve
-                                    });
+        // Se il websocket è abilitato sull'http
+        if(websocketHttp !== false) {
+            const server = new WebSocketServer((websocketHttp === true) ? { server: this.httpServer } : { port: websocketHttp as number });
 
-                                    // Mando il messaggio al processo principale
-                                    process.send!(message);
-                                } else {
-                                    if(!this.websocketClients.some(_wsData => _wsData.id === wsData.id))
-                                        resolve(true);
-                                }
-                            }
-                        );
+            // Se condivide il server http, i suoi errori sono già gestiti
+            if(websocketHttp === true)
+                server.on('error', () => {});
+            else
+                listening.push(waitListening(server));
 
-                        if(isAvailable)
-                            break;
-                    }
-                };
-                
-                // Aggiungo le informazioni relative al websocket nell'array
-                this.websocketClients.push(wsData);
-    
-                // Loggo la connessione del websocket
-                if(this.log && !silent)
-                    console.log('[' + process.pid + '] New websocket client with id: ' + wsData.id);
-    
-                // Aggiungo l'evento per la ricezione dei messaggi
-                ws.on('message',
-                    (data) => {
-                        this.handleWS(wsData, data);
-                    }
-                );
-    
-                // Aggiungo l'evento per rimuovere le informazioni relative al websocket alla chiusura
-                ws.on('close',
-                    () => {
-                        this.websocketClients.splice(this.websocketClients.findIndex(_wsData => wsData.id === _wsData.id), 1);
-                    }
-                );
-            }
-    
-            if(this.websocket.enabled) {
-                // Se il websocket è abilitato sull'http
-                if(typeof this.websocket.onHttp === 'number' || this.websocket.onHttp === true) {
-                    // Dichiaro la porta
-                    let port: number | undefined = undefined;
+            addWebsocketServer(server);
 
-                    // Se è abilitato ma senza porta
-                    if(this.websocket.onHttp === true) {
-                        // Controllo che il server http sia presente
-                        if(this.http.enabled === false)
-                            console.error('Impossible to start the websocket server on the http: HTTP server is disabled');
-                        else
-                            port = (this.http.port == undefined) ? 80 : this.http.port;
-                    } else {
-                        // Ottengo tutte le porte utilizzate
-                        const ports: Array<number | null> = [
-                            (this.http.enabled === true) ? ((this.http.port == undefined) ? 80 : this.http.port) : null,
-                            (this.https.enabled === true) ? ((this.https.port == undefined) ? 80 : this.https.port) : null,
-                            //(this.websocket.enabled === true && typeof this.websocket.onHttp === 'number') ? this.websocket.onHttp : null
-                        ];
-                        
-                        // Controllo se la porta è già occupata
-                        if(ports.includes(this.websocket.onHttp))
-                            console.error('Impossible to start the websocket server on the http: Port unavailable');
-                        else
-                            port = this.websocket.onHttp;
-                    }
+            // Stampo un messaggio informativo
+            if(log)
+                console.log('Websocket started on the http server');
+        }
 
-                    // Se una porta è specificata
-                    if(port !== undefined) {
-                        // Stampo un messaggio informativo
-                        if(this.log && cluster?.isPrimary) 
-                            console.log('Websocket started on the http server');
-                        
-                        // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
-                        if((!this.clusterOpt.enabled || (this.clusterOpt.enabled && cluster.isWorker))) {
-                            const server = new WebSocketServer((this.websocket.onHttp === true) ? { server: httpServer } : { port });
-                            server.on('connection', initWebsocket);
-                        }
-                    }
-                }
+        // Se il websocket è abilitato sull'https
+        if(this.websocket.enabled && this.websocket.onHttps === true) {
+            if(!this.https.enabled) {
+                console.error('Impossible to start the websocket server on the https: HTTPS server is disabled');
+            } else {
+                const server = new WebSocketServer({ server: this.httpsServer });
+                server.on('error', () => {});
+                addWebsocketServer(server);
 
-                // Se il websocket è abilitato sull'https
-                if(this.websocket.onHttps === true) {
-                    if(this.https.enabled === false) {
-                        console.error('Impossible to start the websocket server on the https: HTTPS server is disabled');
-                    } else {
-                        // Stampo un messaggio informativo
-                        if(this.log && cluster.isPrimary) 
-                            console.log('Websocket started on the https server');
-
-                        // Se il cluster è disabilitato oppure se è abilitato e sono in un processo figlio
-                        if((!this.clusterOpt.enabled || (this.clusterOpt.enabled && cluster.isWorker))) {
-                            const server = new WebSocketServer({ server: httpsServer });
-                            server.on('connection', initWebsocket);
-                        }
-                    }
-                }
-            }
-            
-            // Se sono presenti dei websocket inversi
-            if(this.websocket.reverseClients != undefined) {
-                // Dichiaro la funzione per inizializzare un websocket al contrario
-                const initReverseWebsocket = (options: ClientOptions) => {
-                    try {
-                        // Formatto l'indirizzo
-                        const address = (typeof options !== 'string' && options.useSecureConnection ? 'wss' : 'ws') + '://' + 
-                                        (typeof options === 'string' ? options : options.address);
-
-                        // Inizializzo una connessione websocket
-                        const websocket = new WebSocket(address);
-                    
-                        // Inizializzo il websocket come se fosse un client
-                        initWebsocket(websocket, options.silent);
-
-                        // Aggiungo l'evento per l'apertura e quindi l'invio dell'handshake
-                        websocket.on('open',
-                            () => {
-                                // if(!this.websocket.enabled)
-                                //    return;
-
-                                // Costruisco il messaggio
-                                const message: WebsocketHandshakeMessage = {
-                                    apiPrefix: this.url,
-                                    friendlyName: options.friendlyName
-                                }
-
-                                // Serializzo il messaggio
-                                const bufferMessage = Buffer.from(JSON.stringify(message));
-
-                                // Mando l'handshake
-                                websocket.send(bufferMessage);
-                            }
-                        );
-
-                        // Inserisco l'handler per l'errore, in modo da non crashare
-                        websocket.on('error', () => {});
-
-                        // Controllo se è specificato un timeout di riconnessione
-                        if(options.timeoutReconnect != undefined)
-                            // Al momento della chiusura
-                            websocket.on('close',
-                                () => {
-                                    // Attendo la scadenza del timeout
-                                    setTimeout(
-                                        () => {
-                                            // Tento la riconnessione
-                                            initReverseWebsocket(options);
-                                        },
-                                    options.timeoutReconnect);
-                                }
-                            );
-                    } catch (exception) {
-                        
-                    }
-                }
-
-                // Per ogni client
-                for(const options of this.websocket.reverseClients) 
-                    // Inizializzo una connessione websocket
-                    initReverseWebsocket(options);
+                // Stampo un messaggio informativo
+                if(log)
+                    console.log('Websocket started on the https server');
             }
         }
+
+        await Promise.all(listening);
+
+        // Inizializzo i websocket inversi, se presenti
+        for(const options of this.websocket.reverseClients ?? [])
+            this.initReverseWebsocket(options);
+    }
+
+    /**
+     * Chiude i server e i websocket nel processo corrente
+     * @param timeout Il tempo, in millisecondi, concesso alle richieste in corso per terminare
+     */
+    protected async closeServers(timeout: number): Promise<void> {
+        // Annullo le riconnessioni in attesa
+        for(const reverseTimeout of this.reverseTimeouts)
+            clearTimeout(reverseTimeout);
+
+        this.reverseTimeouts.clear();
+
+        // Ottengo tutti i websocket, compresi quelli inversi e quelli ancora in fase di inizializzazione
+        const websockets: Set<WebSocket> = new Set(this.websocketClients.map((wsData) => wsData.ws));
+
+        for(const server of this.websocketServers)
+            for(const ws of server.clients)
+                websockets.add(ws);
+
+        const servers = [ this.httpServer, this.httpsServer ].filter((server) => server != undefined) as Array<http.Server>;
+        const promises: Array<Promise<void>> = [];
+
+        // Smetto di accettare nuove connessioni. L'errore viene ignorato, in quanto indica solo che il server non era in ascolto
+        for(const server of [ ...this.websocketServers, ...servers ])
+            promises.push(new Promise<void>((resolve) => { server.close(() => resolve()); }));
+
+        // Chiudo le connessioni HTTP senza richieste in corso
+        for(const server of servers)
+            server.closeIdleConnections();
+
+        // Chiudo i websocket
+        for(const ws of websockets)
+            if(ws.readyState !== WebSocket.CLOSED) {
+                promises.push(new Promise<void>((resolve) => { ws.once('close', () => resolve()); }));
+                ws.close(1001, 'Server closed');
+            }
+
+        // Allo scadere del tempo, termino forzatamente le connessioni rimaste
+        const forceTimeout = setTimeout(
+            () => {
+                for(const ws of websockets)
+                    ws.terminate();
+
+                for(const server of servers)
+                    server.closeAllConnections();
+            },
+        timeout);
+
+        await Promise.all(promises);
+        clearTimeout(forceTimeout);
+
+        this.httpServer = undefined;
+        this.httpsServer = undefined;
+        this.websocketServers = [];
+
+        // Un processo figlio smette di ricevere messaggi, in modo da poter terminare
+        if(this.clusterMessageHandler != undefined) {
+            process.removeListener('message', this.clusterMessageHandler);
+            this.clusterMessageHandler = undefined;
+        }
+    }
+
+
+    /**
+     * Inizializza una nuova connessione websocket
+     * @param ws Il websocket da inizializzare
+     * @param request La richiesta con cui è stato aperto il websocket. Non presente nei websocket inversi
+     * @param silent Indica se non loggare la connessione
+     */
+    protected async initWebsocket(ws: WebSocket, request?: http.IncomingMessage, silent: boolean = false): Promise<void> {
+        // Gestisco gli errori di protocollo, in modo da non crashare: il websocket viene comunque chiuso
+        ws.on('error', () => {});
+
+        // Genero le informazioni relative al websocket
+        const wsData: WebsocketData<T> = {
+            id: '',
+            ws: ws,
+            session: ((this.session == undefined) ? {} : new this.session()) as any,
+            connection: this.getConnectionData(request)
+        }
+
+        // In un websocket inverso, i dati della connessione sono disponibili solo dopo la risposta
+        ws.on('upgrade',
+            (response) => {
+                wsData.connection = this.getConnectionData(response);
+            }
+        );
+
+        // Genero un ID univoco per il websocket
+        while(true) {
+            wsData.id = DedaloServer.generateId();
+
+            if(wsData.id !== 'broadcast' && await this.isWebsocketIdAvailable(wsData.id))
+                break;
+        }
+
+        // Se nel frattempo il websocket è stato chiuso, non lo aggiungo
+        if(ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED)
+            return;
+
+        // Aggiungo le informazioni relative al websocket nell'array
+        this.websocketClients.push(wsData);
+
+        // Loggo la connessione del websocket
+        if(this.log && !silent)
+            console.log('[' + process.pid + '] New websocket client with id: ' + wsData.id);
+
+        // Aggiungo l'evento per la ricezione dei messaggi
+        ws.on('message',
+            (data) => {
+                this.handleWS(wsData, data);
+            }
+        );
+
+        // Controllo periodicamente che la connessione sia ancora attiva
+        const stopHeartbeat = this.startHeartbeat(ws);
+
+        // Aggiungo l'evento per rimuovere le informazioni relative al websocket alla chiusura
+        ws.on('close',
+            () => {
+                stopHeartbeat();
+                this.websocketClients.splice(this.websocketClients.findIndex(_wsData => wsData.id === _wsData.id), 1);
+            }
+        );
+    }
+
+    /**
+     * Controlla se un id è disponibile per un nuovo websocket, in tutti i processi del cluster
+     * @param id L'id da controllare
+     */
+    protected isWebsocketIdAvailable(id: string): boolean | Promise<boolean> {
+        // Se il cluster è disabilitato, controllo solo i websocket del processo corrente
+        if(!this.clusterOpt.enabled)
+            return !this.websocketClients.some((wsData) => wsData.id === id);
+
+        return new Promise<boolean>(
+            (resolve) => {
+                // Genero un id univoco per il messaggio
+                let messageId: string | undefined = undefined;
+
+                while(messageId == undefined || this.clusterMessages.some(msg => msg.id === messageId))
+                    messageId = DedaloServer.generateId();
+
+                // Inizializzo il messaggio
+                const message: ClusterMessage = {
+                    type: 'message',
+                    id: messageId!,
+                    event: 'IS_ID_AVAILABLE',
+                    data: { id }
+                }
+
+                // Aggiungo il messaggio all'array
+                this.clusterMessages.push({
+                    ...message,
+                    resolve: resolve
+                });
+
+                // Mando il messaggio al processo principale
+                process.send!(message);
+            }
+        );
+    }
+
+    /**
+     * Manda periodicamente un ping al websocket e lo termina se non risponde prima del ping successivo
+     * @param ws Il websocket da controllare
+     * @returns La funzione per interrompere il controllo
+     */
+    protected startHeartbeat(ws: WebSocket): () => void {
+        const pingInterval = this.websocket.pingInterval ?? 30000;
+        let isAlive: boolean = true;
+
+        // Con 0 il controllo è disabilitato
+        if(pingInterval <= 0)
+            return () => {};
+
+        ws.on('pong',
+            () => {
+                isAlive = true;
+            }
+        );
+
+        const interval = setInterval(
+            () => {
+                // Un websocket inverso potrebbe non essere ancora connesso
+                if(ws.readyState !== WebSocket.OPEN)
+                    return;
+
+                if(!isAlive)
+                    return ws.terminate();
+
+                isAlive = false;
+                ws.ping();
+            },
+        pingInterval);
+
+        return () => clearInterval(interval);
+    }
+
+    /**
+     * Inizializza un websocket inverso, cioè aperto dal server
+     * @param options Le opzioni della connessione
+     */
+    protected initReverseWebsocket(options: ClientOptions): void {
+        try {
+            // Formatto l'indirizzo
+            const address = (typeof options !== 'string' && options.useSecureConnection ? 'wss' : 'ws') + '://' + 
+                            (typeof options === 'string' ? options : options.address);
+
+            // Inizializzo una connessione websocket
+            const websocket = new WebSocket(address);
+
+            // Inizializzo il websocket come se fosse un client
+            this.initWebsocket(websocket, undefined, options.silent);
+
+            // Aggiungo l'evento per l'apertura e quindi l'invio dell'handshake
+            websocket.on('open',
+                () => {
+                    // Costruisco il messaggio
+                    const message: WebsocketHandshakeMessage = {
+                        apiPrefix: this.url,
+                        friendlyName: options.friendlyName
+                    }
+
+                    // Mando l'handshake
+                    websocket.send(Buffer.from(JSON.stringify(message)));
+                }
+            );
+
+            // Al momento della chiusura, se è specificato un timeout di riconnessione
+            if(options.timeoutReconnect != undefined)
+                websocket.on('close',
+                    () => {
+                        // Se il server è in chiusura, non mi riconnetto
+                        if(this.closePromise != undefined)
+                            return;
+
+                        // Attendo la scadenza del timeout
+                        const timeout = setTimeout(
+                            () => {
+                                this.reverseTimeouts.delete(timeout);
+
+                                // Tento la riconnessione
+                                this.initReverseWebsocket(options);
+                            },
+                        options.timeoutReconnect);
+
+                        this.reverseTimeouts.add(timeout);
+                    }
+                );
+        } catch (exception) {
+            console.error(exception);
+        }
+    }
+
+
+    /**
+     * Estrapola i dati della connessione del client
+     * @param request La richiesta HTTP, anche quella con cui è stato aperto un websocket
+     */
+    protected getConnectionData(request?: http.IncomingMessage): ConnectionData {
+        // Ottengo l'host senza la porta, considerando che un indirizzo IPv6 è tra parentesi quadre
+        const hostname = (request?.headers.host ?? '').replace(/:\d*$/, '');
+        const forwarded = request?.headers['x-forwarded-for'];
+
+        return {
+            ip: request?.socket.remoteAddress ?? '',
+
+            // L'header può essere falsificato dal client: lo considero solo dietro ad un proxy fidato
+            ips: (this.trustProxy && forwarded != undefined) ? forwarded.toString().split(',').map((ip) => ip.trim()) : undefined,
+
+            hostname,
+
+            // Rimuovo il dominio di primo e secondo livello. Un indirizzo IP non ha sottodomini
+            subdomains: (net.isIP(hostname) || hostname.startsWith('[')) ? [] : hostname.split('.').slice(0, -2),
+
+            protocol: ((request?.socket as TLSSocket | undefined)?.encrypted) ? 'https' : 'http'
+        };
     }
 
 
@@ -979,29 +1340,11 @@ export default class DedaloServer<T> {
      * @param request La richiesta HTTP da gestire
      * @param response La risposta HTTP da restituire
      */
-    protected async handleHTTP(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
+    public async handleHTTP(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
         try {
             // Controllo se è una richiesta di upgrade
             if(request.headers.upgrade != undefined) {
-                // Se si tratta di upgrade websocket, so come comportarmi
-                if(request.headers.upgrade == 'websocket' && this.websocket.enabled) {
-                    // Controllo ci sia la chiave generata casualmente
-                    if(request.headers['sec-websocket-key'] == undefined) {
-                        // Se non c'è, rispondo 400 Bad Request
-                        response.writeHead(400);
-                        return;
-                    }
-
-                    // Rispondo secondo il protocollo
-                    response.setHeader('Upgrade', 'websocket');
-                    response.setHeader('Connection', 'Upgrade');
-                    response.setHeader('Sec-Websocket-Accept', crypto.createHash('sha1').update(request.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11', 'binary').digest('base64'));
-                    response.writeHead(101); // 101 Switching Protocols
-                    response.end();
-                    return;
-                }
-
-                // Se non è un upgrade a websocket, rispondo 400 Bad Request
+                // I websocket sono gestiti direttamente dal loro server: se la richiesta arriva qui, non sono disponibili
                 response.writeHead(400);
                 response.end();
                 return;
@@ -1011,50 +1354,8 @@ export default class DedaloServer<T> {
             if(request.method == undefined || request.url == undefined)
                 throw MethodOrUrlUndefinedException;
 
-            // Se il CORS è abilitato
-            if(this.cors.enabled) {
-                // Se sono specificati dei domini permessi nelle opzioni, controllo che l'origin sia tra questi
-                if(this.cors.domains == undefined || (request.headers.origin != undefined && this.cors.domains.includes(request.headers.origin))) {
-                    // Indico che la richiesta è disponibile all'origine corrente e che la risposta potrebbe variare
-                    response.setHeader('Access-Control-Allow-Origin', (request.headers.origin == undefined) ? '*' : request.headers.origin);
-                    response.setHeader('Vary', 'Origin');
-                } else {
-                    // L'origine non è permessa: non inserisco l'header, ma indico che la risposta potrebbe variare
-                    response.setHeader('Vary', 'Origin');
-                }
-
-                // Se si tratta di una richiesta OPTIONS, è una richiesta pre-flight
-                if(request.method === 'OPTIONS') {
-                    // Ottengo tutti i metodi per l'url richiesto e inserisco il relativo header
-                    const allowedMethods = [ 'OPTIONS' ];
-
-                    for(const method in this.urlMap)
-                        if(this.findEndpoint(request.url, method as any) != undefined)
-                            allowedMethods.push(method);
-                        
-                    response.setHeader('Access-Control-Allow-Methods', allowedMethods.join(', '));
-
-                    // Se ci sono degli headers che vengono richiesti
-                    if(request.headers['access-control-request-headers'] != undefined) {
-                        // Se sono specificati degli headers permessi nelle opzioni
-                        if(this.cors.headers != undefined) {
-                            const headers: Array<string> =  request.headers['access-control-request-headers'].split(',');
-                            let permittedHeaders: Array<string> = [];
-
-                            for(let i=0; i<headers.length; i++) {
-                                if(this.cors.headers.includes(headers[i].trim().toLowerCase()))
-                                    permittedHeaders.push(headers[i]);
-                            }
-                            
-                            // Restituisco solo quelli che sono richiesti e permessi
-                            response.setHeader('Access-Control-Allow-Headers', permittedHeaders.join(', '));
-                        } else {
-                            // Altrimenti restituisco in massa gli header richiesti
-                            response.setHeader('Access-Control-Allow-Headers', request.headers['access-control-request-headers']);
-                        }
-                    }
-                }
-            }
+            // Inserisco gli header per il CORS
+            this.setCorsHeaders(request, response);
 
             if(request.method === 'OPTIONS') {
                 // Loggo la richiesta
@@ -1104,14 +1405,22 @@ export default class DedaloServer<T> {
                             if(filePath !== rootPath && !filePath.startsWith(rootPath.endsWith(path.sep) ? rootPath : rootPath + path.sep))
                                 continue;
 
-                            // Se è una cartella, cerco il file index.html al suo interno
+                            // Se è una cartella, cerco il file predefinito al suo interno
                             if(fs.existsSync(filePath) && fs.statSync(filePath).isDirectory())
-                                filePath = path.join(filePath, 'index.html');
+                                filePath = path.join(filePath, directory.defaultFile ?? 'index.html');
 
                             if(fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
                                 // Estrapolo l'estensione del file e il mime type
                                 const ext = path.extname(filePath).toLowerCase();
-                                const mimeType = this.mimeTypes[ext] || 'application/octet-stream';
+                                const mimeType = directory.mimeTypes?.[ext] ?? this.mimeTypes[ext] ?? 'application/octet-stream';
+
+                                // Controllo che l'estensione sia consentita
+                                if(directory.allowedExtensions != undefined && !directory.allowedExtensions.includes(ext))
+                                    throw ForbiddenException;
+
+                                // Se richiesto, indico al client per quanto tempo conservare il file
+                                if(directory.cacheControl)
+                                    response.setHeader('Cache-Control', 'max-age=' + (directory.maxAge ?? 0));
 
                                 // Leggo il file
                                 const data = fs.readFileSync(filePath);
@@ -1184,12 +1493,10 @@ export default class DedaloServer<T> {
                     query = await this.deserialize(Buffer.from(splittedUrl[1]), 'application/x-www-form-urlencoded');
 
                 // Richiamo l'endpoint 
-                const result = await this.call(request.method, splittedUrl[0], query, body, request.headers);
+                const result = await this.call(request.method, splittedUrl[0], query, body, request.headers, undefined, this.getConnectionData(request));
                 
                 // Mando la risposta al client
-                response.statusCode = result.status;
-                response.setHeader('Content-Type', result.contentType);
-                response.end(result.content);
+                this.sendResponse(response, result);
 
                 // Esco dalla funzione in quanto la richiesta è stata completata
                 return;
@@ -1198,21 +1505,135 @@ export default class DedaloServer<T> {
             // Il server non è in grado di rispondere alla richiesta, lancio un'eccezione
             throw CannotHandleRequestException;
         } catch (exception: any) {
-            if(exception instanceof Error) 
-                exception = new DedaloServerException(exception.message, 500);
-            else if(typeof exception === 'string')
-                exception = new DedaloServerException(exception, 500);
-            else if(!(exception instanceof DedaloServerException))
-                exception = GenericException;
+            // Se la risposta è già stata mandata, non posso più comunicare l'errore
+            if(response.headersSent) {
+                console.error(exception);
+                response.destroy();
+                return;
+            }
 
-            if(exception instanceof DedaloServerException) {
-                // Stampo l'errore nella richiesta HTTP
-                const result = await this.serialize(this.formatError(exception));
-
-                response.writeHead(exception.getResponseCode(), undefined, { 'content-type': this.responseType });
-                response.end(result);
+            try {
+                this.sendResponse(response, await this.handleError(exception, request.method, request.url));
+            } catch (responseException) {
+                // Anche la risposta dell'errore non è valida: mando solo lo status
+                console.error(responseException);
+                response.writeHead(500);
+                response.end();
             }
         }
+    }
+
+    /**
+     * Manda la risposta ad una richiesta HTTP
+     * @param response La risposta HTTP
+     * @param result I dati da mandare
+     */
+    protected sendResponse(response: http.ServerResponse, result: CallResult): void {
+        // Valido gli header prima di applicarli, in modo da non lasciare la risposta a metà
+        for(const name in result.headers) {
+            http.validateHeaderName(name);
+            http.validateHeaderValue(name, result.headers[name] as string);
+        }
+
+        if(!Number.isInteger(result.status) || result.status < 200 || result.status > 999)
+            throw new Error('Invalid response status: ' + result.status);
+
+        response.statusCode = result.status;
+
+        if(result.contentType != undefined)
+            response.setHeader('Content-Type', result.contentType);
+
+        for(const name in result.headers) {
+            // Mantengo il valore già inserito dal CORS
+            if(name.toLowerCase() === 'vary' && response.hasHeader('Vary'))
+                response.setHeader('Vary', response.getHeader('Vary') + ', ' + result.headers[name]);
+            else
+                response.setHeader(name, result.headers[name]);
+        }
+
+        // Se il server è in chiusura, non mantengo aperta la connessione
+        if(this.closePromise != undefined)
+            response.setHeader('Connection', 'close');
+
+        response.end(result.content);
+    }
+
+    /**
+     * Ottiene la configurazione CORS per un endpoint
+     * @param endpoint L'endpoint, le cui opzioni sostituiscono quelle generali
+     * @returns Le opzioni o undefined se il CORS è disabilitato
+     */
+    protected getCorsOptions(endpoint?: EndpointData<T>): CorsOptions | undefined {
+        if(!this.cors.enabled)
+            return endpoint?.metadata.cors;
+
+        return { ...this.cors, ...endpoint?.metadata.cors };
+    }
+
+    /**
+     * Inserisce nella risposta gli header per il CORS
+     * @param request La richiesta HTTP
+     * @param response La risposta HTTP
+     */
+    protected setCorsHeaders(request: http.IncomingMessage, response: http.ServerResponse): void {
+        const isPreflight: boolean = request.method === 'OPTIONS';
+        const origin = request.headers.origin;
+
+        // In una richiesta pre-flight, il metodo dell'endpoint è indicato in un header
+        const method = isPreflight ? request.headers['access-control-request-method'] : request.method;
+        const cors = this.getCorsOptions((method == undefined) ? undefined : this.findEndpoint(request.url!, method as any));
+
+        // Se il CORS è disabilitato, non inserisco nulla
+        if(cors == undefined)
+            return;
+
+        // La risposta varia a seconda dell'origine
+        response.setHeader('Vary', 'Origin');
+
+        // Se sono specificati dei domini permessi nelle opzioni, controllo che l'origin sia tra questi
+        const isExplicitlyAllowed: boolean = origin != undefined && cors.domains != undefined && cors.domains.includes(origin);
+
+        if(cors.domains == undefined || isExplicitlyAllowed)
+            response.setHeader('Access-Control-Allow-Origin', origin ?? '*');
+
+        // Le credenziali sono permesse solo alle origini indicate nelle opzioni
+        if(cors.credentials && isExplicitlyAllowed)
+            response.setHeader('Access-Control-Allow-Credentials', 'true');
+
+        // Gli header successivi servono solo in una richiesta pre-flight
+        if(!isPreflight)
+            return;
+
+        // Se non sono specificati i metodi, inserisco quelli disponibili per l'url richiesto
+        let allowedMethods = cors.methods;
+
+        if(allowedMethods == undefined) {
+            allowedMethods = [ 'OPTIONS' ];
+
+            for(const method in this.urlMap) {
+                const endpoint = this.findEndpoint(request.url!, method as any);
+
+                if(endpoint != undefined && this.getCorsOptions(endpoint) != undefined)
+                    allowedMethods.push(method);
+            }
+        }
+
+        response.setHeader('Access-Control-Allow-Methods', allowedMethods.join(', '));
+
+        // Se ci sono degli headers che vengono richiesti
+        const requestedHeaders = request.headers['access-control-request-headers'];
+
+        if(requestedHeaders != undefined) {
+            // Se sono specificati degli headers permessi, restituisco solo quelli che sono richiesti e permessi
+            const permittedHeaders = cors.headers?.map((header) => header.toLowerCase());
+
+            response.setHeader('Access-Control-Allow-Headers', (permittedHeaders == undefined) ?
+                requestedHeaders :
+                requestedHeaders.split(',').map((header) => header.trim()).filter((header) => permittedHeaders.includes(header.toLowerCase())).join(', '));
+        }
+
+        if(cors.maxAge != undefined)
+            response.setHeader('Access-Control-Max-Age', cors.maxAge);
     }
 
     /**
@@ -1270,14 +1691,8 @@ export default class DedaloServer<T> {
                     // Deserializzo il body
                     const body = await this.deserialize(bufferBody, (contentTypeName == undefined) ? undefined : headers[contentTypeName]);
 
-                    // Richiamo la funzione
-                    const result = await this.call(messageHeader.method, splittedUrl[0], query, body, headers, wsData.session);
-
-                    // Inizializzo il messaggio
-                    const headerBuffer = await this.serialize({ id: messageHeader.id, contentType: result.contentType, status: result.status }, this.websocketContentType);
-
-                    // Mando i buffer concatenati al websocket
-                    wsData.ws.send(Buffer.concat([ headerBuffer, this.websocketBoundary, result.content ]));
+                    // Richiamo la funzione e mando la risposta
+                    await this.sendToWebsocket(wsData, messageHeader.id, await this.call(messageHeader.method, splittedUrl[0], query, body, headers, wsData.session, wsData.connection));
 
                     break;
                 }
@@ -1289,28 +1704,31 @@ export default class DedaloServer<T> {
                 }
             }
         } catch (exception: any) {
-            if(exception instanceof Error) 
-                exception = new DedaloServerException(exception.message, 500);
-            else if(typeof exception === 'string')
-                exception = new DedaloServerException(exception, 500);
-            else if(!(exception instanceof DedaloServerException))
-                exception = GenericException;
+            // Se non sono nemmeno riuscito a leggere l'header, lascio perdere la risposta
+            if(messageHeader == undefined)
+                return;
 
-            if(exception instanceof DedaloServerException) {
-                // Stampo l'errore sul websocket
-                const content = await this.serialize(this.formatError(exception), this.responseType);
-
-                // Se non sono nemmeno riuscito a leggere l'header, lascio perdere la risposta
-                if(messageHeader == undefined)
-                    return;
-
-                // Inizializzo il messaggio
-                const headerBuffer = await this.serialize({ id: messageHeader.id, contentType: this.responseType, status: exception.getResponseCode() }, this.websocketContentType);
-
-                // Mando i buffer concatenati al websocket
-                wsData.ws.send(Buffer.concat([ headerBuffer, this.websocketBoundary, content ]));
-            }
+            // Stampo l'errore sul websocket
+            const { method, url } = messageHeader as WebsocketRequestMessage;
+            await this.sendToWebsocket(wsData, messageHeader.id, await this.handleError(exception, method, url));
         }
+    }
+
+    /**
+     * Manda la risposta ad una richiesta arrivata da un websocket
+     * @param wsData I dati correlati al websocket
+     * @param id L'id della richiesta
+     * @param result La risposta da mandare
+     */
+    protected async sendToWebsocket(wsData: WebsocketData<T>, id: string, result: CallResult): Promise<void> {
+        const header: { [key: string]: any } = { id, contentType: result.contentType, status: result.status };
+
+        // Inserisco gli header solo se presenti
+        if(Object.keys(result.headers).length > 0)
+            header.headers = result.headers;
+
+        // Mando i buffer concatenati al websocket
+        wsData.ws.send(Buffer.concat([ await this.serialize(header, this.websocketContentType), this.websocketBoundary, result.content ]));
     }
 
 
@@ -1320,9 +1738,58 @@ export default class DedaloServer<T> {
      */
     protected formatError(exception: DedaloServerException): any {
         return {
+            ...exception.getData(),
             message: exception.getMessage(),
-            field: exception.getField()
+            field: exception.getField() ?? exception.getData()?.field
         }
+    }
+
+    /**
+     * Costruisce la risposta per un errore
+     * @param exception L'errore sollevato durante la richiesta
+     * @param method Il metodo della richiesta
+     * @param url L'url della richiesta
+     * @returns La risposta da mandare al client
+     */
+    protected async handleError(exception: unknown, method?: string, url?: string): Promise<CallResult> {
+        // Il messaggio di un errore imprevisto può contenere dettagli interni, quindi non lo mando al client
+        const isExpected: boolean = exception instanceof DedaloServerException;
+        let error: DedaloServerException = isExpected ? (exception as DedaloServerException) : GenericException;
+
+        if(this.onError != undefined)
+            try {
+                const context: ErrorContext = {
+                    method,
+                    url,
+                    status: error.getResponseCode(),
+                    contentType: this.responseType,
+                    responseHeaders: {}
+                };
+
+                const result = await this.onError(exception, context);
+
+                // Se non restituisce nulla, utilizzo il contenuto predefinito
+                return {
+                    status: context.status,
+                    contentType: context.contentType,
+                    headers: context.responseHeaders,
+                    content: await this.serialize((result === undefined) ? this.formatError(error) : result, context.contentType)
+                };
+            } catch (handlerException) {
+                // La gestione personalizzata è fallita: rispondo con un errore generico
+                console.error(exception);
+                console.error(handlerException);
+                error = GenericException;
+            }
+        else if(!isExpected)
+            console.error(exception);
+
+        return {
+            status: error.getResponseCode(),
+            contentType: this.responseType,
+            headers: {},
+            content: await this.serialize(this.formatError(error), this.responseType)
+        };
     }
 
 
@@ -1334,15 +1801,19 @@ export default class DedaloServer<T> {
      * @param body Il body passato alla chiamata API
      * @param headers Gli headers nella richiesta
      * @param session L'oggetto da passare in this.session
-     * @returns Un oggetto formattato con le funzioni formatResult e formatError
+     * @param connection I dati della connessione del client
+     * @returns La risposta da mandare al client
      */
     protected async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH',
                          url: string,
                          query: { [key: string]: string | string[] } = {},
                          body: Buffer,
                          headers: { [key: string]: string | string[] | undefined } = {},
-                         session?: T): Promise<{ status: number, contentType: string, content: Buffer }> {
-        
+                         session?: T,
+                         connection: ConnectionData = this.getConnectionData()): Promise<CallResult> {
+        // Salvo l'url originale, prima di normalizzarlo
+        const originalUrl = url;
+
         try {
             // Cerco l'endpoint secondo la richiesta
             const fnData = this.findEndpoint(url, method);
@@ -1387,9 +1858,16 @@ export default class DedaloServer<T> {
                 session: (session == undefined) ? ((this.session == undefined) ? {} : new this.session()) : session,
                 metadata: fnData.metadata.metadata,
 
+                ...connection,
+
                 api: this,
-                contentType: this.responseType
+                contentType: this.responseType,
+                status: 200,
+                responseHeaders: {}
             }
+
+            // Inserisco la funzione per reindirizzare il client
+            tmpThis.redirect = Controller.prototype.redirect.bind(tmpThis);
 
             // Per ogni funzione presente nel controller
             for(const fn of this.controllerFns[fnData.controllerName])
@@ -1399,88 +1877,55 @@ export default class DedaloServer<T> {
                 }
             
             
-            try {
-                // Controllo se la funzione attuale contiene funzioni di autorizzazione
-                if(fnData.metadata.middlewares !== null || this.defaultMiddlewares !== null) {
-                    // Estrapolo le funzioni da richiamare
-                    const middlewares = fnData.metadata.middlewares !== undefined ? fnData.metadata.middlewares : this.defaultMiddlewares;
-                    
-                    // Dichiaro il flag per l'autenticazione
-                    let authenticated: boolean = (middlewares === null) ? true : false;
+            // Controllo se la funzione attuale contiene funzioni di autorizzazione
+            if(fnData.metadata.middlewares !== null || this.defaultMiddlewares !== null) {
+                // Estrapolo le funzioni da richiamare
+                const middlewares = fnData.metadata.middlewares !== undefined ? fnData.metadata.middlewares : this.defaultMiddlewares;
+                
+                // Dichiaro il flag per l'autenticazione
+                let authenticated: boolean = (middlewares === null) ? true : false;
 
-                    // Se sono presenti delle funzioni middleware
-                    if(middlewares !== null) {
-                        const callMiddleware = async (name: string): Promise<boolean> => {
-                            const fn = this.middlewareFns[name];
-                            const args = this.getArgsFromBody(fn, params, query, body);
-                            const result: boolean = await fn.function.apply(tmpThis, args);
+                // Se sono presenti delle funzioni middleware
+                if(middlewares !== null) {
+                    const callMiddleware = async (name: string): Promise<boolean> => {
+                        const fn = this.middlewareFns[name];
+                        const args = this.getArgsFromBody(fn, params, query, body);
+                        const result: boolean = await fn.function.apply(tmpThis, args);
 
-                            return result;
-                        }
-
-                        if(typeof middlewares === 'string')
-                            authenticated = await callMiddleware(middlewares);
-                        else
-                            authenticated = await middlewares.evaluate(callMiddleware);
+                        return result;
                     }
-                    
-                    // Controllo se l'autenticazione è fallita
-                    if(!authenticated)
-                        throw UnauthorizatedException;
+
+                    if(typeof middlewares === 'string')
+                        authenticated = await callMiddleware(middlewares);
+                    else
+                        authenticated = await middlewares.evaluate(callMiddleware);
                 }
-
-                // Estrapolo gli argomenti e richiamo la funzione
-                const result = await fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, params, query, body));
-
-                // Formatto e serializzo il contenuto
-                const content = await this.serialize(result, tmpThis.contentType);
-
-                // Lo restituisco
-                return {
-                    status: 200,
-                    contentType: tmpThis.contentType,
-                    content
-                };
-            } catch (exception: any) {
-                // Se è un'eccezione delle API
-                if(exception instanceof DedaloServerException) {
-                    // Stampo l'errore nella richiesta HTTP
-                    const content = await this.serialize(this.formatError(exception), this.responseType);
-
-                    return {
-                        status: exception.getResponseCode(),
-                        contentType: this.responseType,
-                        content
-                    };
-                } else
-                    throw exception;
-            }
-        } catch (exception: any) {
-            if(exception instanceof Error) 
-                exception = new DedaloServerException(exception.message, 500);
-            else if(typeof exception === 'string')
-                exception = new DedaloServerException(exception, 500);
-            else if(!(exception instanceof DedaloServerException))
-                exception = GenericException;
-
-            if(exception instanceof DedaloServerException) {
-                // Stampo l'errore nella richiesta HTTP
-                const content = await this.serialize(this.formatError(exception), this.responseType);
-
-                return {
-                    status: exception.getResponseCode(),
-                    contentType: this.responseType,
-                    content
-                };
+                
+                // Controllo se l'autenticazione è fallita
+                if(!authenticated)
+                    throw UnauthorizatedException;
             }
 
-            
-            // Fa stare tranquillo il compilatore
+            // Estrapolo gli argomenti e richiamo la funzione
+            const result = await fnData.function.apply(tmpThis, this.getArgsFromBody(fnData, params, query, body));
+
+            // Un controller potrebbe avere delle funzioni con lo stesso nome di queste proprietà
+            const status: number = (typeof tmpThis.status === 'number') ? tmpThis.status : 200;
+            const responseHeaders = (typeof tmpThis.responseHeaders === 'object' && tmpThis.responseHeaders !== null) ? tmpThis.responseHeaders : {};
+
+            // Se la risposta non prevede un contenuto
+            if(result === undefined || status === 204 || status === 304)
+                return { status, headers: responseHeaders, content: Buffer.alloc(0) };
+
+            // Formatto, serializzo e restituisco il contenuto
             return {
-                status: 418,
-                contentType: 'Im a Teapot',
-                content: Buffer.from('April fools')
-            }
+                status,
+                contentType: tmpThis.contentType,
+                headers: responseHeaders,
+                content: await this.serialize(result, tmpThis.contentType)
+            };
+        } catch (exception: any) {
+            return this.handleError(exception, method, originalUrl);
         }
     }
 
@@ -1804,7 +2249,8 @@ export default class DedaloServer<T> {
         
         // Invio i dati ai websocket
         for(const wsData of this.websocketClients)
-            if(id === 'broadcast' || id.includes(wsData.id))
+            // Salto i websocket non ancora aperti o in chiusura
+            if(wsData.ws.readyState === WebSocket.OPEN && (id === 'broadcast' || id.includes(wsData.id)))
                 wsData.ws.send(buffer);
     }
 
@@ -1984,6 +2430,11 @@ export default class DedaloServer<T> {
                     case 'EMIT':
                         this.emitToLocalWebsockets(message.data.ids, message.data.event, message.data.data);
                         break;
+
+                    case 'CLOSE':
+                        // Chiudo i server del processo corrente e lo termino
+                        await this.close(message.data.timeout);
+                        process.exit(0);
                 }
             }
         else if(message.type === 'response') {

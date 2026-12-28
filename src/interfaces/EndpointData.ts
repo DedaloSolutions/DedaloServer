@@ -1,4 +1,5 @@
 import ConcatMiddleware from "../classes/ConcatMiddleware"
+import CorsOptions from "./CorsOptions"
 import FunctionData from "./FunctionData"
 import MiscellaneousData from "./MiscellaneousData"
 
@@ -13,6 +14,7 @@ export default interface EndpointData<T> extends FunctionData<T> {
             url: string
         }>,
         middlewares?: string | ConcatMiddleware | null,
-        metadata?: any
+        metadata?: any,
+        cors?: CorsOptions
     }
 }

@@ -26,7 +26,26 @@ curl http://localhost:8080/users/42
 # {"id":"42"}
 ```
 
+## Starting and closing
+
+`start()` returns a promise, resolved when every server is listening and rejected if one of them cannot start. `close()` stops the servers, the WebSocket connections and the cluster processes. Requests in progress have 10 seconds to finish, or the number of milliseconds passed as argument.
+
+```typescript
+await api.start();
+await api.close();
+```
+
+With the cluster enabled, call `close()` from the primary process.
+
+The native servers are available as `api.nativeHttp` and `api.nativeHttps`. To use a server of your own instead, pass its requests to `handleHTTP()`. WebSocket connections are not available in this case.
+
+```typescript
+http.createServer((request, response) => api.handleHTTP(request, response)).listen(8080);
+```
+
 ## Installation
+
+Node.js 18.2 or later is required.
 
 Install the package attached to a [release](https://github.com/DedaloSolutions/DedaloServer/releases), replacing `0.1.0` with the version you want:
 
@@ -89,7 +108,25 @@ http://host/{url option}/{controller url}/{endpoint url}
 
 Endpoints are matched in declaration order, so declare `/list` before `/:id`.
 
-The returned value is sent as JSON. To send something else, set `this.contentType` and return a `Buffer` or a string.
+The returned value is sent as JSON. To send something else, set `this.contentType` and return a `Buffer` or a string. If nothing is returned, the response has no content.
+
+### Status, headers and redirects
+
+```typescript
+@Post('/')
+public create(name: string) {
+    this.status = 201;
+    this.responseHeaders['Set-Cookie'] = [ 'a=1', 'b=2' ]; // An array sends the header more than once
+    return { name };
+}
+
+@Get('/old')
+public old() {
+    this.redirect('/new'); // Status 302. Pass a second argument to change it
+}
+```
+
+These values are ignored when the endpoint throws an error. Over WebSocket they are sent in the header of the response, and redirects are not followed automatically.
 
 ### Parameters
 
@@ -128,7 +165,13 @@ Inside an endpoint or a middleware, `this` provides:
 | `session` | The session object (see [Sessions](#sessions)) |
 | `metadata` | The value set with `@Metadata()` |
 | `api` | The `DedaloServer` instance |
-| `contentType` | Content type of the response, which you can change |
+| `ip` | IP address of the client, or of the proxy in front of the server |
+| `ips` | Addresses in `X-Forwarded-For`, only with the `trustProxy` option |
+| `hostname`, `subdomains` | Requested host, without the port, and its subdomains |
+| `protocol` | `http` or `https` |
+| `contentType`, `status`, `responseHeaders` | Details of the response, which you can change |
+
+A parameter repeated in the query string or in a urlencoded body becomes an array: `?a=1&a=2` gives `['1', '2']`.
 
 ### Errors
 
@@ -137,10 +180,24 @@ Throw a `DedaloServerException` to reply with an error. The status defaults to 5
 ```typescript
 throw new DedaloServerException('User not found', 404);
 throw new DedaloServerException({ message: 'Invalid name', field: 'name' }, 400);
+throw new DedaloServerException('Conflict', 409, { id: 42 }); // Additional data, merged into the response
+```
+
+Any other error is sent as a generic `Internal Server Error`, and the original one is written to the console.
+
+To handle errors yourself, use the `onError` option. The returned value becomes the content of the response; if nothing is returned, the default one is sent. Errors are no longer written to the console.
+
+```typescript
+onError: (exception, context) => {
+    // context: method, url, and status, contentType, responseHeaders, which you can change
+    logger.error(exception);
+    return { error: 'Something went wrong' };
+}
 ```
 
 ### Other decorators
 
+- `@Cors(options)`: changes the [CORS](#cors) options for the endpoint.
 - `@Metadata(value)`: attaches custom data to the endpoint, available as `this.metadata`.
 - `@Silent()`: does not log requests to the endpoint.
 - `@IgnoreMissingParams()`: passes `undefined` for missing parameters instead of replying with an error.
@@ -186,6 +243,40 @@ Pass a class with a parameterless constructor as the `session` option to define 
 
 A session lasts as long as its WebSocket connection. Over HTTP, every request gets a new one.
 
+## CORS
+
+Set `cors: true` to allow every origin, or configure it:
+
+```typescript
+cors: {
+    enabled: true,
+    domains: [ 'https://example.com' ], // Every origin by default
+    headers: [ 'Content-Type' ],        // Every header by default
+    methods: [ 'GET', 'POST' ],         // By default, the ones available for the URL
+    credentials: true,                  // Only for the origins in domains
+    maxAge: 3600                        // Seconds
+}
+```
+
+`@Cors()` accepts the same options, without `enabled`. They replace the ones of the server one by one, and also work when `cors` is disabled.
+
+## Static files
+
+```typescript
+directories: [
+    './public',
+    {
+        path: './files',
+        url: '/files',
+        cacheControl: true,                     // Sends Cache-Control: max-age
+        maxAge: 3600,                           // Seconds, 0 by default
+        defaultFile: 'home.html',               // File served for folders, index.html by default
+        mimeTypes: { '.custom': 'text/plain' }, // Additional MIME types
+        allowedExtensions: [ '.html', '.css' ]  // The others receive a 403
+    }
+]
+```
+
 ## WebSocket
 
 Set `websocket: true` to accept WebSocket connections on the HTTP server. Each message is a JSON header, followed by `\r\n` and an optional body.
@@ -205,6 +296,10 @@ The response has the same structure, and its header repeats the `id` of the requ
 ```
 
 A message with `"type": "ping"` receives a reply with status 200 and no body.
+
+If the endpoint sets any response header, the reply also contains them in `headers`.
+
+The server sends a protocol ping every 30 seconds and terminates the connections that do not reply before the next one. Change the interval with `websocket.pingInterval`, in milliseconds, or disable it with `0`.
 
 ### Events
 
@@ -244,15 +339,17 @@ websocket: {
 | `url` | Prefix for all endpoints | `/` |
 | `http` | `true`, or `{ enabled, port }` | Disabled, port 80 |
 | `https` | `{ enabled, port, keyPath, certPath }` | Disabled, port 443 |
-| `websocket` | `true`, or `{ enabled, onHttp, onHttps, reverseClients }`. `onHttp` can also be a separate port number | Disabled |
+| `websocket` | `true`, or `{ enabled, onHttp, onHttps, reverseClients, pingInterval }`. `onHttp` can also be a separate port number | Disabled |
 | `middleware` | `{ controller, defaultMiddlewares }` | None |
 | `session` | Session class | Empty object |
-| `cors` | `true`, or `{ enabled, domains, headers }` | Disabled |
+| `cors` | `true`, or an object (see [CORS](#cors)) | Disabled |
 | `cluster` | `true` for one process per CPU, or `{ enabled, length }` | Disabled |
-| `directories` | Folders to serve, as paths or `{ path, url }` | None |
+| `directories` | Folders to serve, as paths or objects (see [Static files](#static-files)) | None |
 | `responseType` | Default content type of responses | `application/json` |
 | `maxPostLength` | Maximum body size in bytes | 1000000 |
 | `log` | Logs requests to the console | `false` |
+| `trustProxy` | Reads `X-Forwarded-For`. Enable it only behind a trusted proxy, as clients can forge it | `false` |
+| `onError` | Function to handle errors (see [Errors](#errors)) | None |
 
 To support other content types, call `api.addParser(contentType, { fromBuffer, toBuffer })`.
 
@@ -261,6 +358,7 @@ To support other content types, call `api.addParser(contentType, { fromBuffer, t
 | Command | Description |
 | --- | --- |
 | `npm run lint` | Runs ESLint and fixes what it can |
+| `npm test` | Runs the tests |
 | `npm run compile` | Compiles the CommonJS and ESM builds into `dist` |
 | `npm run build` | Runs lint and compile |
 

@@ -3,8 +3,9 @@ export default class DedaloServerException {
     protected message: string;
     protected responseCode: number;
     protected field?: string;
+    protected data?: { [key: string]: any };
 
-    constructor(message: string | { message: string, field: string }, responseCode: number = 500) {
+    constructor(message: string | { message: string, field: string }, responseCode: number = 500, data?: { [key: string]: any }) {
         if(typeof message === 'string')
             this.message = message;
         else {
@@ -13,6 +14,7 @@ export default class DedaloServerException {
         }
 
         this.responseCode = responseCode;
+        this.data = data;
     }
 
 
@@ -26,5 +28,9 @@ export default class DedaloServerException {
 
     getField(): string | undefined {
         return this.field;
+    }
+
+    getData(): { [key: string]: any } | undefined {
+        return this.data;
     }
 }
