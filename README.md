@@ -245,7 +245,6 @@ To support other content types, call `api.addParser(contentType, { fromBuffer, t
 
 ## Known limitations
 
-- **ES modules:** Node.js cannot load the ESM build directly, because its imports have no file extensions. Use `require`, or TypeScript compiled to CommonJS.
 - **WebSocket parameters:** only URL parameters reach the endpoint. The query string is dropped and the body is not parsed.
 - **WebSocket over HTTPS:** `onHttps` does not work.
 - **Parameter decorators:** when a method has more than one `@From...()` decorator, some of them can be ignored.
