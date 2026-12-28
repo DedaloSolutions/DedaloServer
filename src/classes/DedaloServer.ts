@@ -1712,11 +1712,12 @@ export default class DedaloServer<T> {
                         // Aggiungo il messaggio all'array
                         this.clusterMessages.push({
                             ...message,
+                            id: messageId,
                             resolve: resolve
                         });
 
                         // Mando il messaggio al processo principale
-                        process.send!(message);
+                        process.send!({ ...message, id: messageId });
                     }
                 );
         }
@@ -1960,12 +1961,12 @@ export default class DedaloServer<T> {
         else if(message.type === 'response') {
             // Se si tratta di una risposta, controllo se c'è un messaggio al quale rispondere
             for(let i=0; i<this.clusterMessages.length; i++) {
-                const message = this.clusterMessages[i];
+                const request = this.clusterMessages[i];
 
                 // Se l'id coincide
-                if(message.id === message.id) {
+                if(request.id === message.id) {
                     // Termino la promise
-                    message.resolve(message.data);
+                    request.resolve(message.data);
 
                     // Rimuovo il messaggio dall'array
                     this.clusterMessages.splice(i, 1);
