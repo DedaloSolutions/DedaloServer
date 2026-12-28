@@ -1495,9 +1495,19 @@ export default class DedaloServer<T> {
         for(const formatterName in this.formatters) {
             const formatter = this.formatters[formatterName];
 
-            if((formatter.check != undefined && formatter.check(contentType)) || formatterName === contentType || formatterName === mimeType)
-                // Restituisco il valore restituito
-                return await formatter.fromBuffer(value, contentType);
+            if((formatter.check != undefined && formatter.check(contentType)) || formatterName === contentType || formatterName === mimeType) {
+                try {
+                    // Restituisco il valore restituito
+                    return await formatter.fromBuffer(value, contentType);
+                } catch (exception: any) {
+                    // Se è già un'eccezione gestita, la rilancio
+                    if(exception instanceof DedaloServerException)
+                        throw exception;
+
+                    // Altrimenti i dati ricevuti non sono validi
+                    throw new DedaloServerException((exception instanceof Error) ? exception.message : 'Impossible to parse body', 400);
+                }
+            }
         }
 
         throw CannotDeserializeException;
