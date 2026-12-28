@@ -46,6 +46,7 @@ const CannotHandleRequestException = new DedaloServerException('The server could
 const GenericException = new DedaloServerException('Internal Server Error', 500);
 const CannotDeserializeException = new DedaloServerException('Impossible to parse body', 500);
 const CannotSerializeException = new DedaloServerException('Impossible to serialize response', 500);
+const BodyTooLargeException = new DedaloServerException('Request body too large', 413);
 const MissingParameterException = new DedaloServerException('Parameter missing', 400);
 
 
@@ -1128,7 +1129,7 @@ export default class DedaloServer<T> {
                 
                 // Ottengo il body della richiesta
                 const bufferBody: Buffer = await new Promise<Buffer>(
-                    (resolve) => {
+                    (resolve, reject) => {
                         // Dichiaro l'array per il body e il conteggio dei byte
                         let body: any[] = [];
                         let length: number = 0;
@@ -1136,17 +1137,28 @@ export default class DedaloServer<T> {
                         // Quando ricevo dei dati, li aggiungo al body
                         request.on('data',
                             (data: Uint8Array) => {
-                                // Aggiungo il chunk all'array di dati
-                                body.push(data);
+                                // Se il limite è già stato superato, scarto i dati
+                                if(length > this.maxPostLength)
+                                    return;
 
                                 // Aggiorno la lunghezza dei dati in arrivo
                                 length += data.length;
 
-                                // Troppi dati per una POST, termino la connessione
-                                if (length > this.maxPostLength) {
-                                    // Termino forzatamente la richiesta
-                                    request.socket.destroy();
+                                // Troppi dati per una POST
+                                if(length > this.maxPostLength) {
+                                    // Libero i dati ricevuti e rispondo con l'errore
+                                    body = [];
+                                    reject(BodyTooLargeException);
+
+                                    // Se il client continua a mandare dati, termino forzatamente la connessione
+                                    const timeout = setTimeout(() => request.socket.destroy(), 5000);
+                                    request.on('close', () => clearTimeout(timeout));
+                                    request.on('end', () => clearTimeout(timeout));
+                                    return;
                                 }
+
+                                // Aggiungo il chunk all'array di dati
+                                body.push(data);
                             }
                         );
 
