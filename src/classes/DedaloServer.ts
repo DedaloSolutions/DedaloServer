@@ -1486,10 +1486,13 @@ export default class DedaloServer<T> {
         if(value instanceof Buffer && value.length === 0)
             return {};
 
+        // Ottengo il tipo senza parametri, come "charset"
+        const mimeType = contentType.split(';', 1)[0].trim().toLowerCase();
+
         for(const formatterName in this.formatters) {
             const formatter = this.formatters[formatterName];
 
-            if((formatter.check != undefined && formatter.check(contentType)) || formatterName === contentType)
+            if((formatter.check != undefined && formatter.check(contentType)) || formatterName === contentType || formatterName === mimeType)
                 // Restituisco il valore restituito
                 return await formatter.fromBuffer(value, contentType);
         }
