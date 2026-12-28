@@ -538,7 +538,7 @@ export default class DedaloServer<T> {
             for(const fnName of fnNames) {
                 // Ottengo la funzione e gli argomenti che richiede
                 const fn: Function = (<any> options.middleware.controller.prototype)[fnName];
-                const args: Argument[] = this.getArgsFromFunction(options.middleware.controller, fn);
+                const args: Argument[] = this.getArgsFromFunction(options.middleware.controller, fn, fnName);
 
                 // Inserisco la funzione all'interno dell'oggetto
                 this.middlewareFns[fnName] = {
@@ -597,7 +597,7 @@ export default class DedaloServer<T> {
                 for(const fnName of fnNames) {
                     // Ottengo la funzione e gli argomenti che richiede
                     const fn: Function = (<any> controller.prototype)[fnName];
-                    const args: Argument[] | undefined = this.getArgsFromFunction(controller, fn);
+                    const args: Argument[] | undefined = this.getArgsFromFunction(controller, fn, fnName);
 
                     // Dichiaro le informazioni riguardo la funzione
                     const fnData: Omit<EndpointData<T>, 'url'> = {
@@ -1529,12 +1529,13 @@ export default class DedaloServer<T> {
      * Estrapola gli argomenti da una funzione
      * @param controller Il controller a cui appartiene la funzione
      * @param fn La funzione dal quale estrarre i parametri
+     * @param fnName Il nome della funzione, che in ES5 non è presente in fn.name
      * @returns Un'array di parametri, con il nome, valore di default e tipo
      */
-    protected getArgsFromFunction(controller: typeof Controller<T>, fn: Function): Argument[] {
+    protected getArgsFromFunction(controller: typeof Controller<T>, fn: Function, fnName: string): Argument[] {
         const fnString = fn.toString();
         const fnSignature: string = fnString.split('(', 2)[1].split(')', 2)[0]; // Ottengo il contenuto tra le due parentesi tonde
-        const parametersMetadata = Reflect.getMetadata(parametersSymbol, controller.prototype, fn.name);
+        const parametersMetadata = Reflect.getMetadata(parametersSymbol, controller.prototype, fnName);
 
         return fnSignature.length === 0 ? [] : fnSignature.split(',').map(
             (args, index) => {
