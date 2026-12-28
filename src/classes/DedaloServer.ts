@@ -328,16 +328,19 @@ export default class DedaloServer<T> {
             fromBuffer: (value) => {
                 // Inizializzo body
                 let body: { [key: string]: any } = {};
+
+                // Decodifico una stringa, dove "+" rappresenta uno spazio
+                const decode = (str: string) => decodeURIComponent(str?.replace(/\+/g, ' '));
     
                 // Per ogni parametro, divisa da &, ottengo nome e valore
                 value.toString().split('&').forEach(
                     (param: string) => {
                         // Divido il parametro con "=" e ottengo il valore
                         let splittedParam = param.split('=', 2);
-                        let value = decodeURIComponent(splittedParam[1]);
+                        let value = decode(splittedParam[1]);
     
                         // Ottengo il nome
-                        let name = decodeURIComponent(splittedParam[0]);
+                        let name = decode(splittedParam[0]);
                                                     
                         // Se c'è almeno un [, analizzo il contenuto del nome
                         let squareOpenIndex = name.indexOf('[');
