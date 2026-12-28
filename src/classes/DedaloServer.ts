@@ -1227,16 +1227,8 @@ export default class DedaloServer<T> {
             // Ottengo il contenuto
             const bufferBody = buffer.slice(endMessageHeader + this.websocketBoundary.length);
             
-            // TODO: Deserializzo il contenuto
-            
             switch(messageHeader.type) {
                 case 'asHttp': {
-                    // Normalizzo l'url
-                    let url = messageHeader.url.split('?')[0];
-                    url = url.startsWith('/') ? url.slice(1) : url; // Rimuovo lo slash all'inizio
-                    url = url.endsWith('/') ? url : url + '/'; // Inserisco lo slash alla fine
-                    url = (url === '/') ? '' : url;
-                    
                     // Cerco l'endpoint
                     const endpoint = this.findEndpoint(messageHeader.url, messageHeader.method);
 
@@ -1248,15 +1240,22 @@ export default class DedaloServer<T> {
                         throw new DedaloServerException('Invalid method', 400);
 
                     // Ottengo i dati dalla query string nell'url
-                    const splittedUrl: string[] = url.split('?');
+                    const splittedUrl: string[] = messageHeader.url.split('?');
                     let query: { [key: string]: any } = {};
 
                     // Se ci sono dei dati nella query
                     if(splittedUrl && splittedUrl.length > 1)
                         query = await this.deserialize(Buffer.from(splittedUrl[1]), 'application/x-www-form-urlencoded');
 
+                    // Ottengo il tipo di contenuto, ignorando maiuscole e minuscole nel nome dell'header
+                    const headers = messageHeader.headers ?? {};
+                    const contentTypeName = Object.keys(headers).find((name) => name.toLowerCase() === 'content-type');
+
+                    // Deserializzo il body
+                    const body = await this.deserialize(bufferBody, (contentTypeName == undefined) ? undefined : headers[contentTypeName]);
+
                     // Richiamo la funzione
-                    const result = await this.call(messageHeader.method, splittedUrl[0], query, bufferBody, messageHeader.headers, wsData.session);
+                    const result = await this.call(messageHeader.method, splittedUrl[0], query, body, headers, wsData.session);
 
                     // Inizializzo il messaggio
                     const headerBuffer = await this.serialize({ id: messageHeader.id, contentType: result.contentType, status: result.status }, this.websocketContentType);

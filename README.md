@@ -185,6 +185,8 @@ To call an endpoint, send a header like this:
 { "id": "1", "type": "asHttp", "method": "GET", "url": "/users/42", "headers": {} }
 ```
 
+The body is parsed according to the `content-type` in `headers`, or as `responseType` if it is missing.
+
 The response has the same structure, and its header repeats the `id` of the request:
 
 ```
@@ -245,7 +247,6 @@ To support other content types, call `api.addParser(contentType, { fromBuffer, t
 
 ## Known limitations
 
-- **WebSocket parameters:** only URL parameters reach the endpoint. The query string is dropped and the body is not parsed.
 - **WebSocket over HTTPS:** `onHttps` does not work.
 - **Parameter decorators:** when a method has more than one `@From...()` decorator, some of them can be ignored.
 - **`@Metadata()`:** the value is not available in `this.metadata`.
