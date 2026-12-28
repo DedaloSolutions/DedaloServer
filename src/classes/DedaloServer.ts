@@ -26,7 +26,7 @@ import controllerSymbol from '../decorators/Url/Symbol';
 import endpointSymbol from '../decorators/Endpoint/Symbol';
 import authSymbol from '../decorators/Middleware/Symbol';
 import parametersSymbol from '../decorators/Parameters/Symbol';
-import metadataSymbol from '../decorators/Parameters/Symbol';
+import metadataSymbol from '../decorators/Metadata/Symbol';
 import miscellaneousSymbol from '../decorators/Miscellaneous/Symbol';
 
 import Formatter from '../interfaces/Formatter';

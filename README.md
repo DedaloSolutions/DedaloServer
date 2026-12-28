@@ -117,6 +117,7 @@ Inside an endpoint or a middleware, `this` provides:
 | `method`, `url`, `headers` | Details of the request |
 | `params`, `query`, `body` | Data sent with the request |
 | `session` | The session object (see [Sessions](#sessions)) |
+| `metadata` | The value set with `@Metadata()` |
 | `api` | The `DedaloServer` instance |
 | `contentType` | Content type of the response, which you can change |
 
@@ -131,6 +132,7 @@ throw new DedaloServerException({ message: 'Invalid name', field: 'name' }, 400)
 
 ### Other decorators
 
+- `@Metadata(value)`: attaches custom data to the endpoint, available as `this.metadata`.
 - `@Silent()`: does not log requests to the endpoint.
 - `@IgnoreMissingParams()`: passes `undefined` for missing parameters instead of replying with an error.
 
@@ -247,7 +249,6 @@ To support other content types, call `api.addParser(contentType, { fromBuffer, t
 
 ## Known limitations
 
-- **`@Metadata()`:** the value is not available in `this.metadata`.
 - **File uploads:** the content of the last file in a form can include the closing boundary.
 
 ## Development
