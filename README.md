@@ -28,7 +28,14 @@ curl http://localhost:8080/users/42
 
 ## Installation
 
-Build the package from source:
+Install the package attached to a [release](https://github.com/DedaloSolutions/DedaloServer/releases), replacing `0.1.0` with the version you want:
+
+```bash
+npm install https://github.com/DedaloSolutions/DedaloServer/releases/download/v0.1.0/dedalosolutions-server-0.1.0.tgz
+```
+
+### Building from source
+
 
 ```bash
 git clone https://github.com/DedaloSolutions/DedaloServer.git
@@ -43,6 +50,8 @@ Then, from your own project:
 ```bash
 npm install /path/to/DedaloServer/dist
 ```
+
+### TypeScript configuration
 
 Your `tsconfig.json` must enable decorators:
 
