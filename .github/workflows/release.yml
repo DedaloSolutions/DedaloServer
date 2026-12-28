@@ -1,0 +1,42 @@
+name: Build and release
+
+# The package is compiled at every push. With a tag (v1.2.3) it is also published in a release
+on:
+  push:
+    branches: [ '**' ]
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+
+          if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match the version $VERSION in package.json" >&2
+            exit 1
+          fi
+
+      - name: Build the package
+        run: |
+          npm ci
+          npm run compile
+          cp package.json README.md dist/
+          npm pack ./dist
+
+      - name: Create the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" ./*.tgz --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

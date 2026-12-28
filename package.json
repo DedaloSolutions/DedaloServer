@@ -14,8 +14,7 @@
     "compile": "npm run compile:cjs && npm run compile:esm",
     "compile:esm": "tsc --project tsconfig.esm.json && ts-node ./ci/esm.ts",
     "compile:cjs": "tsc --project tsconfig.cjs.json",
-    "build": "npm run lint && npm run compile",
-    "publish": "ts-node ./ci/deploy.ts"
+    "build": "npm run lint && npm run compile"
   },
   "keywords": [
     "API",
