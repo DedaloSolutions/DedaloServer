@@ -26,11 +26,11 @@
   "author": "Elia Ravera",
   "license": "MIT",
   "dependencies": {
+    "@types/ws": "^8.18.2",
     "reflect-metadata": "^0.1.13",
     "ws": "^8.12.0"
   },
   "devDependencies": {
-    "@types/ws": "^8.5.4",
     "@typescript-eslint/eslint-plugin": "^6.9.0",
     "eslint": "^8.52.0",
     "ts-node": "^10.9.1",
