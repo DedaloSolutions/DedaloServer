@@ -853,7 +853,7 @@ export default class DedaloServer<T> {
                     // Se è abilitato ma senza porta
                     if(this.websocket.onHttp === true) {
                         // Controllo che il server http sia presente
-                        if(this.http.enabled === false || httpServer == undefined)
+                        if(this.http.enabled === false)
                             console.error('Impossible to start the websocket server on the http: HTTP server is disabled');
                         else
                             port = (this.http.port == undefined) ? 80 : this.http.port;
