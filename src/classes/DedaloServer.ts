@@ -1014,8 +1014,8 @@ export default class DedaloServer<T> {
                     response.setHeader('Access-Control-Allow-Origin', (request.headers.origin == undefined) ? '*' : request.headers.origin);
                     response.setHeader('Vary', 'Origin');
                 } else {
-                    // Indico che la richiesta è disponibile a tutte le origini
-                    response.setHeader('Access-Control-Allow-Origin', '*');
+                    // L'origine non è permessa: non inserisco l'header, ma indico che la risposta potrebbe variare
+                    response.setHeader('Vary', 'Origin');
                 }
 
                 // Se si tratta di una richiesta OPTIONS, è una richiesta pre-flight
