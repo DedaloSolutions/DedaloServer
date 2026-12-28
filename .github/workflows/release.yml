@@ -32,7 +32,7 @@ jobs:
         run: |
           npm ci
           npm run compile
-          cp package.json README.md dist/
+          cp package.json README.md LICENSE dist/
           npm pack ./dist
 
       - name: Create the release

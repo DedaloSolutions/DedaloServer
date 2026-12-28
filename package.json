@@ -24,7 +24,7 @@
     "Dedalo Solutions"
   ],
   "author": "Elia Ravera",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "dependencies": {
     "reflect-metadata": "^0.1.13",
     "ws": "^8.12.0"

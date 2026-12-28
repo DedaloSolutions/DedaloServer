@@ -42,7 +42,7 @@ git clone https://github.com/DedaloSolutions/DedaloServer.git
 cd DedaloServer
 npm install
 npm run compile
-cp package.json dist/
+cp package.json LICENSE dist/
 ```
 
 Then, from your own project:
@@ -263,3 +263,7 @@ To support other content types, call `api.addParser(contentType, { fromBuffer, t
 | `npm run lint` | Runs ESLint and fixes what it can |
 | `npm run compile` | Compiles the CommonJS and ESM builds into `dist` |
 | `npm run build` | Runs lint and compile |
+
+## License
+
+Released under the [MIT License](LICENSE).
